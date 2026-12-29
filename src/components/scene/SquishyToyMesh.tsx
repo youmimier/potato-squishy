@@ -18,6 +18,7 @@ import {
   SurpriseParticleSystem,
 } from './TactileSurprises';
 import { SecretReveals } from './SecretReveals';
+import { KineticSandLayer, type SandBurstRequest } from './KineticSandLayer';
 import type { PouchTouchBridge } from './PackageWrapper';
 import type { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
@@ -26,6 +27,7 @@ interface SquishyToyMeshProps {
   toyId: ToyId;
   physics: ToyPhysicsParams;
   bagged?: boolean;
+  potatoRotY?: number;
   pouchBridgeRef?: React.MutableRefObject<PouchTouchBridge>;
   surfaceFieldRef?: React.MutableRefObject<SweetPotatoSurfaceField>;
   /** Optional intact crispy shell mesh ref so FrontFilm drapes cleanly over the outer sugar shell */
@@ -41,6 +43,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   toyId,
   physics,
   bagged = false,
+  potatoRotY = 0,
   pouchBridgeRef,
   surfaceFieldRef,
   crispyShellMeshRef,
@@ -74,6 +77,10 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const slimeStrandRef = useRef<THREE.Mesh>(null);
   const slimeAnchorPosRef = useRef(new THREE.Vector3());
   const slimePullTipRef = useRef(new THREE.Vector3());
+  // Crushable Kinetic Sand (`动力流沙 · 可压成沙`) particle queue & progressive sand slump
+  const sandBurstQueueRef = useRef<SandBurstRequest[]>([]);
+  const sandCollapseRef = useRef(0);
+  const lastSandEmitMsRef = useRef(0);
 
   const geometry = useMemo(() => createToyGeometry(toyId, variant), [toyId, variant]);
   const textures = useMemo(() => createMicroSurfaceTextures(toyId, variant), [toyId, variant]);
@@ -170,9 +177,11 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     slowMoRef.current = 0;
     hopYRef.current = 0;
     hopVelRef.current = 0;
+    sandCollapseRef.current = 0;
+    sandBurstQueueRef.current = [];
     setCutActive(false);
     deformer.reset(true);
-  }, [deformer, resetSignal]);
+  }, [deformer, resetSignal, materialPresetId]);
 
   // Exciting juicy pop + honey sparkle reveal when crispy shell shatters off!
   useEffect(() => {
@@ -399,6 +408,14 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.56, physics, activePreset);
     slimeAnchorPosRef.current.copy(localPoint);
     slimePullTipRef.current.copy(localPoint);
+    if (materialPresetId === 'kinetic-sand') {
+      sandCollapseRef.current = Math.min(0.56, sandCollapseRef.current + 0.085);
+      sandBurstQueueRef.current.push({
+        localPoint: localPoint.clone(),
+        localNormal: localNormal.clone(),
+        amount: 22,
+      });
+    }
     asmrAudio.playSquish(activePreset.audioProfile.kind, Math.max(0.32, energy + 0.24));
     if (bagged) {
       asmrAudio.playPlasticCrinkle(0.52);
@@ -462,8 +479,11 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     if (Math.abs(entranceScaleRef.current - targetScale) > 0.001) {
       entranceScaleRef.current += (targetScale - entranceScaleRef.current) * Math.min(1, dt * 11);
-      group.scale.setScalar(entranceScaleRef.current);
     }
+    const collapse = materialPresetId === 'kinetic-sand' ? sandCollapseRef.current : 0;
+    const sandScaleY = entranceScaleRef.current * (1 - collapse * 0.56);
+    const sandScaleXZ = entranceScaleRef.current * (1 + collapse * 0.14);
+    group.scale.set(sandScaleXZ, sandScaleY, sandScaleXZ);
 
     if (isHoldingRef.current) {
       holdTimeRef.current += dt;
@@ -555,6 +575,16 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       const now = performance.now();
       const soundMat = activePreset.audioProfile.kind;
 
+      if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 120) {
+        lastSandEmitMsRef.current = now;
+        sandCollapseRef.current = Math.min(0.62, sandCollapseRef.current + 0.045);
+        sandBurstQueueRef.current.push({
+          localPoint: localHitPointRef.current.clone(),
+          localNormal: localHitNormalRef.current.clone(),
+          amount: 14,
+        });
+      }
+
       if (stretchEnergy > 0.08 && now - lastAudioTimeRef.current > 125) {
         const dynSpeed = Math.min(1, stretchEnergy * 2.3 * activePreset.audioProfile.stretchGain);
         asmrAudio.playStretch(soundMat, dynSpeed);
@@ -610,11 +640,11 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     if (!isHoldingRef.current && activeEnergy < 0.02) {
       idleClockRef.current += dt;
-      const breath = Math.sin(idleClockRef.current * 1.85) * 0.011;
+      const breath = materialPresetId === 'kinetic-sand' ? 0 : Math.sin(idleClockRef.current * 1.85) * 0.011;
       group.scale.set(
-        entranceScaleRef.current * (1 + breath * 0.42),
-        entranceScaleRef.current * (1 - breath * 0.52),
-        entranceScaleRef.current * (1 + breath * 0.42),
+        sandScaleXZ * (1 + breath * 0.42),
+        sandScaleY * (1 - breath * 0.52),
+        sandScaleXZ * (1 + breath * 0.42),
       );
     }
 
@@ -781,6 +811,17 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         </mesh>
       )}
 
+      {/* Crushable Kinetic Sand Particle Layer (`动力流沙 · 可压成沙`) strictly inside the bag! */}
+      <KineticSandLayer
+        active={materialPresetId === 'kinetic-sand'}
+        bagged={bagged}
+        potatoRotY={potatoRotY}
+        baseColorHex={variant.palette.primary}
+        highlightColorHex={variant.palette.highlight}
+        burstQueueRef={sandBurstQueueRef}
+        surfaceFieldRef={surfaceFieldRef}
+      />
+
       {/* Subtle realistic botanical mint garnish ONLY on chilled White Peach Jelly */}
       {toyId === 'peach-jelly' && <RealisticMintGarnish deformer={deformer} />}
 
@@ -803,7 +844,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
  */
 const RealisticMintGarnish: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
   const leafGroupRef = useRef<THREE.Group>(null);
-  const basePos = useMemo(() => new THREE.Vector3(0.03, 0.72, -0.03), []);
+  const basePos = useMemo(() => new THREE.Vector3(0.03, 0.62, -0.03), []);
   const anchorIdx = useMemo(() => deformer.findNearestVertex(basePos), [deformer, basePos]);
   const livePos = useMemo(() => new THREE.Vector3(), []);
   const dispScratch = useMemo(() => new THREE.Vector3(), []);

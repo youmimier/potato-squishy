@@ -5,6 +5,7 @@ import { CrispyStatusPill } from './components/ui/CrispyStatusPill';
 import { SecretHintPill } from './components/ui/SecretHintPill';
 import { SecretCard } from './components/ui/SecretCard';
 import { FeelSlidersPopover } from './components/ui/FeelSlidersPopover';
+import { MaterialPopover } from './components/ui/MaterialPopover';
 import { VariantPopover } from './components/ui/VariantPopover';
 import { BottomDock } from './components/ui/BottomDock';
 import { ToyCabinetModal } from './components/ui/ToyCabinetModal';
@@ -54,6 +55,7 @@ export const App: React.FC = () => {
       <CrispyStatusPill />
       <SecretCard />
       <OnboardingHint />
+      <MaterialPopover />
       <FeelSlidersPopover />
       <VariantPopover />
       <BottomDock />

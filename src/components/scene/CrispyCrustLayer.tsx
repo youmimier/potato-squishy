@@ -35,9 +35,9 @@ interface CrispyCrustLayerProps {
 }
 
 const BAG_FLOOR_Y = 0.022;
-const CORE_CENTER_Y = 0.46;
-const BAG_INNER_HALF_X = 1.24;
-const BAG_INNER_HALF_Z = 1.18;
+const CORE_CENTER_Y = 0.44;
+const BAG_INNER_HALF_X = 1.01;
+const BAG_INNER_HALF_Z = 0.96;
 
 const MAX_TIER2_INSTANCES = 80;
 const MAX_TIER3_INSTANCES = 140;

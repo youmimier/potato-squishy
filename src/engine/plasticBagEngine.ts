@@ -34,7 +34,7 @@ function fbm2(x: number, y: number): number {
  */
 export class SweetPotatoSurfaceField {
   public readonly grid = 64;
-  public readonly halfExtent = 1.72;
+  public readonly halfExtent = 1.38;
   private readonly rawTopY: Float32Array;
   private readonly smoothTopY: Float32Array;
   private readonly tempBuf: Float32Array;
@@ -204,12 +204,12 @@ export class PlasticBagDeformer {
   public readonly backGeometry: THREE.BufferGeometry;
   public readonly sealEdgesGeometry: THREE.BufferGeometry;
 
-  public readonly halfX = 1.6;
-  public readonly halfZ = 1.54;
-  public readonly sealMargin = 0.14;
-  /** Strict inner chamber limits for fragment containment */
-  public readonly innerChamberHalfX = 1.32;
-  public readonly innerChamberHalfZ = 1.26;
+  public readonly halfX = 1.24;
+  public readonly halfZ = 1.18;
+  public readonly sealMargin = 0.11;
+  /** Strict inner chamber limits for fragment & sand containment */
+  public readonly innerChamberHalfX = 1.06;
+  public readonly innerChamberHalfZ = 1.01;
 
   private readonly segs = 58;
   private readonly gridCount: number;

@@ -74,11 +74,11 @@ interface StageRigProps {
 }
 
 const CAMERA_PRESET_POS: Record<'default' | 'closeup' | 'angle', THREE.Vector3> = {
-  default: new THREE.Vector3(0.18, 2.24, 3.42),
-  closeup: new THREE.Vector3(0.12, 1.32, 1.98),
-  angle: new THREE.Vector3(2.25, 1.88, 2.35),
+  default: new THREE.Vector3(0.14, 1.98, 2.84),
+  closeup: new THREE.Vector3(0.1, 1.16, 1.72),
+  angle: new THREE.Vector3(1.92, 1.62, 1.98),
 };
-const CAMERA_TARGET = new THREE.Vector3(0, 0.34, 0);
+const CAMERA_TARGET = new THREE.Vector3(0, 0.32, 0);
 
 const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }) => {
   const { camera } = useThree();
@@ -158,8 +158,8 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
     currentToyId === 'roasted-sweet-potato' || currentToyId === 'crispy-sweet-potato';
   const isCoveredByCrust = toyDef.hasCrispyShell && crustPhase !== 'shattered';
 
-  // Gentle natural diagonal rest angle inside the unified square bag for sweet potatoes
-  const potatoRotY = isSweetPotato ? 0.48 : 0;
+  // Gentle natural diagonal rest angle inside the compact square bag (~34° like the reference photos!)
+  const potatoRotY = isSweetPotato ? 0.58 : 0;
   const isSideLight = lightingMode === 'side';
 
   return (
@@ -242,6 +242,7 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
               toyId={currentToyId}
               physics={physics}
               bagged={bagged}
+              potatoRotY={potatoRotY}
               pouchBridgeRef={pouchBridgeRef}
               surfaceFieldRef={surfaceFieldRef}
               crispyShellMeshRef={crispyShellMeshRef}
@@ -288,9 +289,9 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         dampingFactor={0.068}
         rotateSpeed={0.72}
         zoomSpeed={0.72}
-        target={[0, 0.34, 0]}
-        minDistance={1.78}
-        maxDistance={5.4}
+        target={[0, 0.32, 0]}
+        minDistance={1.52}
+        maxDistance={4.8}
         minPolarAngle={0.24}
         maxPolarAngle={Math.PI / 2 - 0.14}
         onStart={() => {
@@ -327,7 +328,7 @@ export const StudioScene: React.FC = () => {
       <Canvas
         shadows="percentage"
         dpr={[1, 2]}
-        camera={{ position: [0.18, 2.24, 3.42], fov: 31, near: 0.1, far: 40 }}
+        camera={{ position: [0.14, 1.98, 2.84], fov: 31, near: 0.1, far: 40 }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,

@@ -31,6 +31,8 @@ interface GameState {
   materialPresets: Record<ToyId, MaterialPresetId>;
   /** Per-toy 口味变体（同一套手感，换配色/色相） */
   variantByToy: Record<ToyId, string>;
+  /** 已体验过的口味（`${toyId}:${variantId}` -> ISO 时间），用于口味图鉴 */
+  triedVariants: Record<string, string>;
 
   /** Collection & usage stats */
   collection: Record<ToyId, ToyCollectionRecord>;
@@ -66,6 +68,7 @@ interface GameState {
   isActivelyPlaying: boolean;
   cabinetOpen: boolean;
   feelPanelOpen: boolean;
+  materialPanelOpen: boolean;
   variantPanelOpen: boolean;
   settingsOpen: boolean;
   toastMessage: string | null;
@@ -76,6 +79,7 @@ interface GameState {
   setInteractionMode: (mode: InteractionMode) => void;
   selectMaterialPreset: (presetId: MaterialPresetId) => void;
   selectVariant: (variantId: string) => void;
+  selectVariantForToy: (toyId: ToyId, variantId: string) => void;
   updatePhysicsParam: (key: keyof ToyPhysicsParams, value: number) => void;
   resetCurrentPhysics: () => void;
   toggleCollect: (id?: ToyId) => void;
@@ -102,6 +106,7 @@ interface GameState {
 
   setCabinetOpen: (open: boolean) => void;
   setFeelPanelOpen: (open: boolean) => void;
+  setMaterialPanelOpen: (open: boolean) => void;
   setVariantPanelOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   showToast: (msg: string) => void;
@@ -154,6 +159,10 @@ export const useGameStore = create<GameState>()(
       physicsOverrides: createInitialOverrides(),
       materialPresets: { ...DEFAULT_TOY_MATERIAL_PRESET },
       variantByToy: { ...DEFAULT_VARIANT_ID },
+      triedVariants: {
+        [`roasted-sweet-potato:${DEFAULT_VARIANT_ID['roasted-sweet-potato']}`]:
+          new Date().toISOString(),
+      },
       collection: createInitialCollection(),
 
       discoveredSecrets: {},
@@ -176,22 +185,30 @@ export const useGameStore = create<GameState>()(
       isActivelyPlaying: false,
       cabinetOpen: false,
       feelPanelOpen: false,
+      materialPanelOpen: false,
       variantPanelOpen: false,
       settingsOpen: false,
       toastMessage: null,
 
       selectToy: (id) =>
-        set((state) => ({
-          currentToyId: id,
-          crustPhase: 'intact',
-          crustIntegrity: 1,
-          remainingShards: 0,
-          bagged: true,
-          packageState: 'SEALED',
-          resetSignal: state.resetSignal + 1,
-          cabinetOpen: false,
-          lastSecretDiscovery: null,
-        })),
+        set((state) => {
+          const variantId = state.variantByToy[id] ?? DEFAULT_VARIANT_ID[id];
+          const key = `${id}:${variantId}`;
+          return {
+            currentToyId: id,
+            crustPhase: 'intact',
+            crustIntegrity: 1,
+            remainingShards: 0,
+            bagged: true,
+            packageState: 'SEALED',
+            resetSignal: state.resetSignal + 1,
+            cabinetOpen: false,
+            lastSecretDiscovery: null,
+            triedVariants: state.triedVariants[key]
+              ? state.triedVariants
+              : { ...state.triedVariants, [key]: new Date().toISOString() },
+          };
+        }),
 
       cycleToy: (direction = 1) => {
         const currentIdx = TOYS.findIndex((t) => t.id === get().currentToyId);
@@ -220,13 +237,19 @@ export const useGameStore = create<GameState>()(
           };
         }),
 
-      selectVariant: (variantId) =>
+      selectVariant: (variantId) => get().selectVariantForToy(get().currentToyId, variantId),
+
+      selectVariantForToy: (toyId, variantId) =>
         set((state) => {
-          const toyId = state.currentToyId;
           const variant = getVariant(toyId, variantId);
-          if (state.variantByToy[toyId] === variant.id) return state;
+          const key = `${toyId}:${variant.id}`;
+          const alreadyTried = Boolean(state.triedVariants[key]);
+          if (state.variantByToy[toyId] === variant.id && alreadyTried) return state;
           return {
             variantByToy: { ...state.variantByToy, [toyId]: variant.id },
+            triedVariants: alreadyTried
+              ? state.triedVariants
+              : { ...state.triedVariants, [key]: new Date().toISOString() },
             toastMessage: `已切换口味：${variant.name}（${variant.tagline}）`,
           };
         }),
@@ -396,23 +419,39 @@ export const useGameStore = create<GameState>()(
         }),
 
       setCabinetOpen: (cabinetOpen) =>
-        set({ cabinetOpen, feelPanelOpen: false, variantPanelOpen: false, settingsOpen: false }),
+        set({
+          cabinetOpen,
+          feelPanelOpen: false,
+          materialPanelOpen: false,
+          variantPanelOpen: false,
+          settingsOpen: false,
+        }),
       setFeelPanelOpen: (feelPanelOpen) =>
         set((state) => ({
           feelPanelOpen,
+          materialPanelOpen: false,
           variantPanelOpen: false,
           settingsOpen: false,
           cabinetOpen: feelPanelOpen ? false : state.cabinetOpen,
+        })),
+      setMaterialPanelOpen: (materialPanelOpen) =>
+        set((state) => ({
+          materialPanelOpen,
+          feelPanelOpen: false,
+          variantPanelOpen: false,
+          settingsOpen: false,
+          cabinetOpen: materialPanelOpen ? false : state.cabinetOpen,
         })),
       setVariantPanelOpen: (variantPanelOpen) =>
         set((state) => ({
           variantPanelOpen,
           feelPanelOpen: false,
+          materialPanelOpen: false,
           settingsOpen: false,
           cabinetOpen: variantPanelOpen ? false : state.cabinetOpen,
         })),
       setSettingsOpen: (settingsOpen) =>
-        set({ settingsOpen, feelPanelOpen: false, variantPanelOpen: false }),
+        set({ settingsOpen, feelPanelOpen: false, materialPanelOpen: false, variantPanelOpen: false }),
       showToast: (toastMessage) => set({ toastMessage }),
       clearToast: () => set({ toastMessage: null }),
     }),
@@ -434,6 +473,7 @@ export const useGameStore = create<GameState>()(
         physicsOverrides: state.physicsOverrides,
         materialPresets: state.materialPresets,
         variantByToy: state.variantByToy,
+        triedVariants: state.triedVariants,
         collection: state.collection,
         discoveredSecrets: state.discoveredSecrets,
         exp: state.exp,

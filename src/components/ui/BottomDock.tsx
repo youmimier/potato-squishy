@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Layers,
   Orbit,
   Package,
   PackageOpen,
@@ -17,6 +18,7 @@ export const BottomDock: React.FC = () => {
   const currentToyId = useGameStore((s) => s.currentToyId);
   const interactionMode = useGameStore((s) => s.interactionMode);
   const feelPanelOpen = useGameStore((s) => s.feelPanelOpen);
+  const materialPanelOpen = useGameStore((s) => s.materialPanelOpen);
   const variantPanelOpen = useGameStore((s) => s.variantPanelOpen);
   const crustPhase = useGameStore((s) => s.crustPhase);
   const bagged = useGameStore((s) => s.bagged);
@@ -24,6 +26,7 @@ export const BottomDock: React.FC = () => {
   const selectToy = useGameStore((s) => s.selectToy);
   const setInteractionMode = useGameStore((s) => s.setInteractionMode);
   const setFeelPanelOpen = useGameStore((s) => s.setFeelPanelOpen);
+  const setMaterialPanelOpen = useGameStore((s) => s.setMaterialPanelOpen);
   const setVariantPanelOpen = useGameStore((s) => s.setVariantPanelOpen);
   const triggerRestore = useGameStore((s) => s.triggerRestore);
   const setCabinetOpen = useGameStore((s) => s.setCabinetOpen);
@@ -100,6 +103,16 @@ export const BottomDock: React.FC = () => {
         >
           <RotateCcw size={15} strokeWidth={1.9} className={restorePulse ? 'spin-once' : ''} />
           <span>{isCrustBroken ? '重新裹壳' : '重捏'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`dock-action-btn ${materialPanelOpen ? 'is-active' : ''}`}
+          onClick={() => setMaterialPanelOpen(!materialPanelOpen)}
+          title="切换 8 种捏捏材质（含可压成沙）"
+        >
+          <Layers size={15} strokeWidth={1.9} />
+          <span>材质</span>
         </button>
 
         <button

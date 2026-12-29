@@ -425,6 +425,99 @@ body,
   color: var(--caramel-muted);
 }
 
+/* Dedicated Standalone Material Popover (8 rich materials!) */
+.material-popover {
+  width: min(410px, calc(100vw - 24px));
+}
+
+.material-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.material-card-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 14px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.68);
+  color: var(--caramel-deep);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.12s ease,
+    box-shadow 0.16s ease;
+}
+
+.material-card-btn:hover {
+  background: #fffdf9;
+  border-color: var(--border-strong);
+}
+
+.material-card-btn:active {
+  transform: scale(0.97);
+}
+
+.material-card-btn.is-active {
+  background: #fffdf9;
+  border-color: rgba(217, 149, 101, 0.62);
+  box-shadow:
+    0 4px 14px rgba(139, 92, 67, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.material-card-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.72),
+    0 2px 5px rgba(139, 92, 67, 0.16);
+}
+
+.material-card-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.material-card-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--caramel-deep);
+  white-space: nowrap;
+}
+
+.material-card-badge {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e89b48, #d1742c);
+  color: #fffdf9;
+}
+
+.material-card-tag {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--caramel-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .slider-row {
   display: flex;
   flex-direction: column;
@@ -1436,6 +1529,125 @@ body,
 }
 
 /* ==================== V2.2 进度条 / 口味变体 / 下一个 ==================== */
+.shelf-art-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: filter 0.3s ease;
+}
+
+.stat-chip-variant {
+  background: rgba(217, 200, 234, 0.34);
+  border-color: rgba(143, 111, 184, 0.24);
+}
+
+/* 玩具柜 · 口味图鉴 */
+.shelf-variants {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: rgba(217, 200, 234, 0.18);
+  border: 1px solid rgba(143, 111, 184, 0.18);
+}
+
+.shelf-variants-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shelf-variants-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--caramel-deep);
+  white-space: nowrap;
+}
+
+.shelf-variant-active {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--caramel-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf-variant-row {
+  display: flex;
+  gap: 6px;
+}
+
+.shelf-variant-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--caramel-brown);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.14s ease,
+    opacity 0.18s ease;
+}
+
+.shelf-variant-btn:hover {
+  background: #fffdf9;
+  border-color: var(--border-strong);
+}
+
+.shelf-variant-btn:active {
+  transform: scale(0.96);
+}
+
+.shelf-variant-btn.is-tried {
+  color: var(--caramel-deep);
+}
+
+.shelf-variant-btn:not(.is-tried) {
+  opacity: 0.62;
+}
+
+.shelf-variant-btn.is-active {
+  background: rgba(244, 226, 184, 0.55);
+  border-color: rgba(217, 149, 101, 0.55);
+  box-shadow: 0 3px 10px rgba(139, 92, 67, 0.1);
+  opacity: 1;
+}
+
+.shelf-variant-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.7),
+    0 1px 3px rgba(139, 92, 67, 0.2);
+}
+
+.shelf-variant-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf-variant-check {
+  color: #c97a3a;
+  flex-shrink: 0;
+}
+
 .secret-hint-progress {
   width: 42px;
   height: 5px;

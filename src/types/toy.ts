@@ -10,14 +10,18 @@ export type MaterialKind =
   | 'cream'
   | 'jelly'
   | 'slime'
-  | 'mochi';
+  | 'mochi'
+  | 'sand';
 
 export type MaterialPresetId =
   | 'slow-foam'
   | 'bouncy-jelly'
   | 'stretchy-slime'
   | 'mochi-dough'
-  | 'whipped-cream';
+  | 'whipped-cream'
+  | 'kinetic-sand'
+  | 'crystal-putty'
+  | 'cloud-mousse';
 
 export type CrustPhase = 'intact' | 'cracking' | 'lifting' | 'shattered';
 

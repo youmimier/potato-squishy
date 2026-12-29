@@ -491,6 +491,42 @@ class AsmrAudioEngine {
       thump.connect(tg).connect(this.sfxBus);
       thump.start(now);
       thump.stop(now + 0.13);
+    } else if (material === 'sand') {
+      // Dry crisp granular kinetic-sand crunch (sha-krr-sha!) — unmistakably sandy & therapeutic!
+      const dur = 0.22 + f * 0.1;
+      this.trackVoice(dur);
+
+      // Granular dry sand bed whisper
+      const bed = this.spawnNoise(ctx, this.pinkBuf, dur);
+      const bedBp = ctx.createBiquadFilter();
+      bedBp.type = 'bandpass';
+      bedBp.Q.value = 1.4;
+      bedBp.frequency.setValueAtTime(1650 * jitter, now);
+      bedBp.frequency.exponentialRampToValueAtTime((2850 + f * 800) * jitter, now + dur * 0.5);
+      bedBp.frequency.exponentialRampToValueAtTime(1250 * jitter, now + dur);
+
+      const bedG = ctx.createGain();
+      bedG.gain.setValueAtTime(0.001, now);
+      bedG.gain.linearRampToValueAtTime(0.24 * f, now + 0.025);
+      bedG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      bed.connect(bedBp).connect(bedG).connect(this.sfxBus);
+
+      // Fine dry sand-grain micro-crunches
+      const grains = 4 + Math.floor(f * 5);
+      for (let i = 0; i < grains; i++) {
+        const delay = i * (0.014 + Math.random() * 0.018);
+        const gDur = 0.012 + Math.random() * 0.01;
+        const grain = this.spawnNoise(ctx, this.whiteBuf, gDur, delay);
+        const gBp = ctx.createBiquadFilter();
+        gBp.type = 'bandpass';
+        gBp.frequency.value = (2100 + Math.random() * 2100) * jitter;
+        gBp.Q.value = 2.6;
+        const gGain = ctx.createGain();
+        gGain.gain.setValueAtTime(0.0005, now + delay);
+        gGain.gain.linearRampToValueAtTime(0.14 * f, now + delay + 0.002);
+        gGain.gain.exponentialRampToValueAtTime(0.0008, now + delay + gDur);
+        grain.connect(gBp).connect(gGain).connect(this.sfxBus);
+      }
     }
   }
 
@@ -521,11 +557,13 @@ class AsmrAudioEngine {
           ? 340
           : material === 'cream'
             ? 640
-            : material === 'slime'
-              ? 1120
-              : material === 'jelly'
-                ? 980
-                : 1400;
+            : material === 'sand'
+              ? 1850
+              : material === 'slime'
+                ? 1120
+                : material === 'jelly'
+                  ? 980
+                  : 1400;
     bp.frequency.setValueAtTime(startFreq * jitter, now);
     bp.frequency.exponentialRampToValueAtTime(startFreq * (1.32 + s * 0.45) * jitter, now + dur);
 

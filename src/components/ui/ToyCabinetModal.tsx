@@ -1,8 +1,9 @@
 import React from 'react';
-import { Heart, Play, Sparkles, X } from 'lucide-react';
+import { Check, Heart, Play, Sparkles, X } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { TOYS } from '../../data/toys';
 import { SECRETS, TOY_CLUES, getSecretsForToy } from '../../data/secrets';
+import { DEFAULT_VARIANT_ID, getVariant, getVariantsForToy } from '../../data/variants';
 import { SECRET_KIND_META } from '../../types/secret';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import type { ToyDefinition } from '../../types/toy';
@@ -131,16 +132,26 @@ export const ToyCabinetModal: React.FC = () => {
   const currentToyId = useGameStore((s) => s.currentToyId);
   const collection = useGameStore((s) => s.collection);
   const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
+  const variantByToy = useGameStore((s) => s.variantByToy);
+  const triedVariants = useGameStore((s) => s.triedVariants);
 
   const setCabinetOpen = useGameStore((s) => s.setCabinetOpen);
   const selectToy = useGameStore((s) => s.selectToy);
   const toggleCollect = useGameStore((s) => s.toggleCollect);
+  const selectVariantForToy = useGameStore((s) => s.selectVariantForToy);
 
   if (!cabinetOpen) return null;
 
   const collectedCount = TOYS.filter((t) => collection[t.id].collected).length;
   const totalSquishes = TOYS.reduce((sum, t) => sum + collection[t.id].squishCount, 0);
   const discoveredCount = SECRETS.filter((s) => discoveredSecrets[s.id]).length;
+  const totalVariants = TOYS.reduce((sum, t) => sum + getVariantsForToy(t.id).length, 0);
+  const triedCount = TOYS.reduce(
+    (sum, t) =>
+      sum +
+      getVariantsForToy(t.id).filter((v) => Boolean(triedVariants[`${t.id}:${v.id}`])).length,
+    0,
+  );
 
   return (
     <div
@@ -174,6 +185,12 @@ export const ToyCabinetModal: React.FC = () => {
               </span>
               <span className="stat-lbl">已发现秘密</span>
             </div>
+            <div className="stat-chip stat-chip-variant">
+              <span className="stat-val">
+                {triedCount}/{totalVariants}
+              </span>
+              <span className="stat-lbl">已体验口味</span>
+            </div>
             <button
               type="button"
               className="mini-close-btn"
@@ -189,6 +206,20 @@ export const ToyCabinetModal: React.FC = () => {
           {TOYS.map((toy) => {
             const rec = collection[toy.id];
             const isPlaying = currentToyId === toy.id;
+            const variants = getVariantsForToy(toy.id);
+            const activeVariant = getVariant(
+              toy.id,
+              variantByToy[toy.id] ?? DEFAULT_VARIANT_ID[toy.id],
+            );
+            const triedForToy = variants.filter(
+              (v) => Boolean(triedVariants[`${toy.id}:${v.id}`]) || v.id === activeVariant.id,
+            ).length;
+            const artFilter =
+              activeVariant.hueShift === 0 &&
+              activeVariant.saturation === 1 &&
+              activeVariant.lightness === 1
+                ? undefined
+                : `hue-rotate(${activeVariant.hueShift}deg) saturate(${activeVariant.saturation}) brightness(${activeVariant.lightness})`;
             return (
               <article
                 key={toy.id}
@@ -197,7 +228,7 @@ export const ToyCabinetModal: React.FC = () => {
                 <div
                   className="shelf-display-box"
                   style={{
-                    background: `radial-gradient(circle at 50% 35%, ${toy.palette.studioBgTop}, ${toy.palette.studioBgBottom})`,
+                    background: `radial-gradient(circle at 50% 35%, ${activeVariant.palette.studioBgTop}, ${activeVariant.palette.studioBgBottom})`,
                   }}
                 >
                   <span className="rarity-badge">{toy.rarity}</span>
@@ -214,7 +245,9 @@ export const ToyCabinetModal: React.FC = () => {
                     <Heart size={15} fill={rec.collected ? 'currentColor' : 'none'} />
                   </button>
 
-                  <ToyCabinetArtwork toy={toy} />
+                  <div className="shelf-art-wrap" style={{ filter: artFilter }}>
+                    <ToyCabinetArtwork toy={toy} />
+                  </div>
 
                   <div className="shelf-ledge" />
                 </div>
@@ -236,6 +269,48 @@ export const ToyCabinetModal: React.FC = () => {
                         {tag}
                       </span>
                     ))}
+                  </div>
+
+                  {/* V2.2 口味图鉴：同一套手感，3 个口味变体 */}
+                  <div className="shelf-variants">
+                    <div className="shelf-variants-head">
+                      <span className="shelf-variants-title">
+                        口味 {triedForToy}/{variants.length}
+                      </span>
+                      <span className="shelf-variant-active">
+                        {activeVariant.name} · {activeVariant.tagline}
+                      </span>
+                    </div>
+                    <div className="shelf-variant-row">
+                      {variants.map((v) => {
+                        const isActive = v.id === activeVariant.id;
+                        const isTried =
+                          Boolean(triedVariants[`${toy.id}:${v.id}`]) || isActive;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            className={`shelf-variant-btn ${isActive ? 'is-active' : ''} ${
+                              isTried ? 'is-tried' : ''
+                            }`}
+                            onClick={() => {
+                              selectVariantForToy(toy.id, v.id);
+                              asmrAudio.playUiChime('switch');
+                            }}
+                            title={`${v.name} · ${v.tagline}`}
+                          >
+                            <span
+                              className="shelf-variant-swatch"
+                              style={{
+                                background: `radial-gradient(circle at 32% 30%, ${v.palette.highlight}, ${v.palette.primary} 62%, ${v.palette.secondary})`,
+                              }}
+                            />
+                            <span className="shelf-variant-name">{v.name}</span>
+                            {isActive && <Check size={12} className="shelf-variant-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* V2 秘密图鉴 */}

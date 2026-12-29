@@ -147,10 +147,10 @@ export function evaluateSweetPotatoPoint(
 export function createToyGeometry(toyId: ToyId, variant?: ToyVariant): THREE.BufferGeometry {
   let geo: THREE.BufferGeometry;
   if (toyId === 'roasted-sweet-potato') {
-    geo = createRealisticSweetPotatoGeometry(1.0);
+    geo = createRealisticSweetPotatoGeometry(1.0, true);
   } else if (toyId === 'crispy-sweet-potato') {
     // Share the natural irregular sweet-potato geometry for the soft core inside the candied sugar shell!
-    geo = createRealisticSweetPotatoGeometry(0.985);
+    geo = createRealisticSweetPotatoGeometry(0.985, false);
   } else if (toyId === 'purple-yam-cream') {
     geo = buildPurpleYamMontBlancGeometry();
   } else {
@@ -203,11 +203,11 @@ function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
     const tipDrift = Math.pow(Math.max(0, h - 0.74) / 0.26, 2.1) * 0.14;
     const rHoriz = Math.sqrt(ux * ux + uz * uz) || 1e-4;
 
-    const x = (ux / rHoriz) * radial * 0.62 + tipDrift * 0.58;
-    let y = (h - 0.46) * 0.78;
-    const z = (uz / rHoriz) * radial * 0.62 + tipDrift * 0.18;
+    const x = (ux / rHoriz) * radial * 0.54 + tipDrift * 0.48;
+    let y = (h - 0.46) * 0.68;
+    const z = (uz / rHoriz) * radial * 0.54 + tipDrift * 0.15;
 
-    if (h < 0.14) y = -0.36 + h * 0.24;
+    if (h < 0.14) y = -0.31 + h * 0.21;
 
     pos.setXYZ(i, x, y, z);
 
@@ -265,12 +265,12 @@ function buildRealPeachJellyGeometry(): THREE.BufferGeometry {
 
     const cheekFull = 0.04 * Math.exp(-Math.pow(Math.abs(ux) - 0.44, 2) / 0.14) * heightMask;
 
-    // Plump soft cushion proportions (~1.16 wide, ~0.72 tall, ~1.10 deep) fitting comfortably inside the square bag!
-    const x = ux * (0.58 * widthProfile + cheekFull);
-    let y = uy * 0.38 + tipLift;
-    const z = uz * (0.55 * widthProfile) - cleftDepth;
+    // Plump soft cushion proportions (~0.98 wide, ~0.64 tall, ~0.92 deep) fitting snugly inside the compact square bag!
+    const x = ux * (0.49 * widthProfile + cheekFull * 0.85);
+    let y = uy * 0.33 + tipLift * 0.85;
+    const z = uz * (0.46 * widthProfile) - cleftDepth * 0.85;
 
-    if (y < -0.3) y = -0.3 + (y + 0.3) * 0.22;
+    if (y < -0.26) y = -0.26 + (y + 0.26) * 0.22;
 
     pos.setXYZ(i, x, y, z);
 

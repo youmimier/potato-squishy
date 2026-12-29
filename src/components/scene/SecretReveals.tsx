@@ -14,15 +14,10 @@ interface SecretRevealsProps {
 }
 
 /**
- * 秘密发现后的 3D 揭示物：
- * - 剥：焦皮剥开露出的金黄薯肉 / 抹平后的奶油面
- * - 夹：挤出的流心蜜 / 切开后的三层夹心与爆珠
- * - 塑：重新挤出的奶油花
- * - 藏：浮在玩具上方的爱心彩蛋
+ * 秘密发现后的 3D 揭示物（仅保留贴合自然、不穿袋的短暂切面揭示；移除突兀顶盖/奶油锥）。
  */
 export const SecretReveals: React.FC<SecretRevealsProps> = ({
   toyId,
-  deformer,
   discovered,
   cutActive,
 }) => {
@@ -30,55 +25,15 @@ export const SecretReveals: React.FC<SecretRevealsProps> = ({
 
   return (
     <group>
-      {/* ==================== 原味烤红薯 ==================== */}
-      {toyId === 'roasted-sweet-potato' && null}
-
-      {/* ==================== 脆皮红薯 ==================== */}
-      {toyId === 'crispy-sweet-potato' && null}
-
-      {/* ==================== 紫薯奶油 ==================== */}
       {toyId === 'purple-yam-cream' && (
-        <>
-          <SmoothCreamCap deformer={deformer} active={has('pyc-peel')} />
-          <CreamSwirl deformer={deformer} active={has('pyc-shape')} />
-          <CutPlane toyId={toyId} active={cutActive} bobaPopped={has('pyc-core')} />
-        </>
+        <CutPlane toyId={toyId} active={cutActive} bobaPopped={has('pyc-core')} />
       )}
-
-      {/* ==================== 蜜桃果冻 ==================== */}
       {toyId === 'peach-jelly' && (
-        <>
-          <CutPlane toyId={toyId} active={cutActive} bobaPopped={has('pj-core')} />
-        </>
+        <CutPlane toyId={toyId} active={cutActive} bobaPopped={has('pj-core')} />
       )}
     </group>
   );
 };
-
-/* ------------------------------------------------------------------ */
-/* 通用：贴合软体表面的锚点 + 生长动画                                  */
-/* ------------------------------------------------------------------ */
-
-function useSurfaceAnchor(deformer: SoftBodyDeformer, restPoint: [number, number, number]) {
-  const ref = useRef<THREE.Group>(null);
-  const rest = useMemo(() => new THREE.Vector3(...restPoint), [restPoint]);
-  const idx = useMemo(() => deformer.findNearestVertex(rest), [deformer, rest]);
-  const pos = useMemo(() => new THREE.Vector3(), []);
-  const norm = useMemo(() => new THREE.Vector3(), []);
-  const quat = useMemo(() => new THREE.Quaternion(), []);
-  const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
-
-  useFrame(() => {
-    if (!ref.current) return;
-    deformer.getLiveVertexPosition(idx, pos);
-    deformer.getLiveVertexNormal(idx, norm);
-    ref.current.position.copy(pos).addScaledVector(norm, 0.015);
-    quat.setFromUnitVectors(up, norm);
-    ref.current.quaternion.copy(quat);
-  });
-
-  return ref;
-}
 
 function useGrow(active: boolean, speed = 9) {
   const ref = useRef<THREE.Group>(null);
@@ -101,86 +56,6 @@ function useGrow(active: boolean, speed = 9) {
   return ref;
 }
 
-/* ------------------------------------------------------------------ */
-/* 剥：抹平后的奶油面                                                   */
-/* ------------------------------------------------------------------ */
-
-const SmoothCreamCap: React.FC<{ deformer: SoftBodyDeformer; active: boolean }> = ({
-  deformer,
-  active,
-}) => {
-  const anchorRef = useSurfaceAnchor(deformer, [0, 1.22, 0.08]);
-  const growRef = useGrow(active, 7);
-
-  return (
-    <group ref={anchorRef}>
-      <group ref={growRef}>
-        <mesh scale={[0.5, 0.16, 0.46]} position={[0, 0.02, 0]}>
-          <sphereGeometry args={[1, 28, 18]} />
-          <meshPhysicalMaterial
-            color="#FFF6EC"
-            roughness={0.34}
-            clearcoat={0.45}
-            clearcoatRoughness={0.3}
-            sheen={0.8}
-            sheenColor="#FFFFFF"
-          />
-        </mesh>
-        {/* 抹刀留下的柔和弧痕 */}
-        <mesh rotation={[Math.PI / 2, 0, 0.4]} position={[0, 0.11, 0]}>
-          <torusGeometry args={[0.26, 0.022, 8, 28, Math.PI * 1.2]} />
-          <meshStandardMaterial color="#F3E4D6" roughness={0.5} />
-        </mesh>
-      </group>
-    </group>
-  );
-};
-
-/* ------------------------------------------------------------------ */
-/* 塑：重新挤出的奶油花                                                 */
-/* ------------------------------------------------------------------ */
-
-const CreamSwirl: React.FC<{ deformer: SoftBodyDeformer; active: boolean }> = ({
-  deformer,
-  active,
-}) => {
-  const anchorRef = useSurfaceAnchor(deformer, [0, 1.4, 0.02]);
-  const growRef = useGrow(active, 6);
-
-  return (
-    <group ref={anchorRef}>
-      <group ref={growRef}>
-        <mesh position={[0, 0.14, 0]}>
-          <coneGeometry args={[0.22, 0.34, 20]} />
-          <meshPhysicalMaterial
-            color="#FFF6EC"
-            roughness={0.36}
-            clearcoat={0.4}
-            sheen={0.85}
-            sheenColor="#FFFFFF"
-          />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
-          <torusGeometry args={[0.17, 0.055, 10, 24]} />
-          <meshPhysicalMaterial color="#FFF1E4" roughness={0.38} clearcoat={0.35} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0.6]} position={[0, 0.17, 0]}>
-          <torusGeometry args={[0.11, 0.045, 10, 22]} />
-          <meshPhysicalMaterial color="#FFF8F0" roughness={0.36} clearcoat={0.4} />
-        </mesh>
-        <mesh position={[0.02, 0.33, 0]}>
-          <sphereGeometry args={[0.055, 12, 10]} />
-          <meshPhysicalMaterial color="#FFFDF8" roughness={0.3} clearcoat={0.5} />
-        </mesh>
-      </group>
-    </group>
-  );
-};
-
-/* ------------------------------------------------------------------ */
-/* 夹：切开后的三层夹心 / 果肉爆珠                                       */
-/* ------------------------------------------------------------------ */
-
 const CutPlane: React.FC<{
   toyId: ToyId;
   active: boolean;
@@ -191,45 +66,40 @@ const CutPlane: React.FC<{
 
   const boba = useMemo(
     () => [
-      { x: -0.22, y: 0.14 },
-      { x: 0.2, y: 0.18 },
-      { x: 0.04, y: -0.04 },
-      { x: -0.16, y: -0.2 },
-      { x: 0.22, y: -0.15 },
+      { x: -0.18, y: 0.11 },
+      { x: 0.16, y: 0.14 },
+      { x: 0.03, y: -0.03 },
+      { x: -0.13, y: -0.15 },
+      { x: 0.17, y: -0.12 },
     ],
     [],
   );
 
   return (
-    <group ref={growRef} position={[0, 0.72, 1.02]}>
+    <group ref={growRef} position={[0, 0.42, 0.66]}>
       {isPurple ? (
         <>
-          {/* 外层：紫薯泥 */}
           <mesh>
-            <circleGeometry args={[0.62, 40]} />
+            <circleGeometry args={[0.42, 36]} />
             <meshStandardMaterial color="#B796DC" roughness={0.6} />
           </mesh>
-          {/* 中层：香草奶油 */}
           <mesh position={[0, 0, 0.006]}>
-            <circleGeometry args={[0.44, 36]} />
+            <circleGeometry args={[0.3, 32]} />
             <meshStandardMaterial color="#FFF6EC" roughness={0.5} />
           </mesh>
-          {/* 内层：麻薯芯 */}
           <mesh position={[0, 0, 0.012]}>
-            <circleGeometry args={[0.24, 30]} />
+            <circleGeometry args={[0.16, 28]} />
             <meshStandardMaterial color="#F7E3B5" roughness={0.55} />
           </mesh>
-          {/* 切面外圈 */}
           <mesh position={[0, 0, 0.004]}>
-            <torusGeometry args={[0.62, 0.03, 10, 40]} />
+            <torusGeometry args={[0.42, 0.022, 10, 36]} />
             <meshStandardMaterial color="#8D69B8" roughness={0.5} />
           </mesh>
         </>
       ) : (
         <>
-          {/* 外层：透亮果冻 */}
           <mesh>
-            <circleGeometry args={[0.62, 40]} />
+            <circleGeometry args={[0.42, 36]} />
             <meshPhysicalMaterial
               color="#FFD9D2"
               roughness={0.12}
@@ -238,21 +108,18 @@ const CutPlane: React.FC<{
               opacity={0.92}
             />
           </mesh>
-          {/* 内层：粉嫩果肉 */}
           <mesh position={[0, 0, 0.006]}>
-            <circleGeometry args={[0.44, 36]} />
+            <circleGeometry args={[0.3, 32]} />
             <meshPhysicalMaterial color="#FFB3B8" roughness={0.2} clearcoat={0.7} />
           </mesh>
-          {/* 切面外圈 */}
           <mesh position={[0, 0, 0.004]}>
-            <torusGeometry args={[0.62, 0.028, 10, 40]} />
+            <torusGeometry args={[0.42, 0.02, 10, 36]} />
             <meshStandardMaterial color="#F18E93" roughness={0.4} />
           </mesh>
-          {/* 爆珠：戳破后消失 */}
           {!bobaPopped &&
             boba.map((b, i) => (
-              <mesh key={i} position={[b.x, b.y, 0.03]}>
-                <sphereGeometry args={[0.06, 14, 12]} />
+              <mesh key={i} position={[b.x, b.y, 0.024]}>
+                <sphereGeometry args={[0.045, 14, 12]} />
                 <meshPhysicalMaterial
                   color="#5A3A2E"
                   roughness={0.12}
