@@ -12,6 +12,8 @@ import type { SecretDiscovery } from '../types/secret';
 
 export type InteractionMode = 'squish' | 'orbit';
 
+export type PackageState = 'SEALED' | 'PRESSED' | 'CRACKED' | 'UNBAGGED' | 'RESET';
+
 interface GameState {
   currentToyId: ToyId;
   interactionMode: InteractionMode;
@@ -36,8 +38,10 @@ interface GameState {
   muted: boolean;
   ambienceEnabled: boolean;
 
-  /** Whether the sweet potato is packaged inside the clear square soft plastic pouch */
+  /** Whether the active toy is packaged inside the unified square clear plastic bag */
   bagged: boolean;
+  /** Unified packaging state machine shared across all 4 toys */
+  packageState: PackageState;
 
   /** Live transient states (not persisted) */
   crustPhase: CrustPhase;
@@ -74,6 +78,7 @@ interface GameState {
   toggleMuted: () => void;
   toggleAmbience: () => void;
   toggleBagged: () => void;
+  setPackagePressed: (pressed: boolean) => void;
 
   setCabinetOpen: (open: boolean) => void;
   setFeelPanelOpen: (open: boolean) => void;
@@ -137,6 +142,7 @@ export const useGameStore = create<GameState>()(
       muted: false,
       ambienceEnabled: false,
       bagged: true,
+      packageState: 'SEALED',
 
       crustPhase: 'intact',
       crustIntegrity: 1,
@@ -154,6 +160,8 @@ export const useGameStore = create<GameState>()(
           crustPhase: 'intact',
           crustIntegrity: 1,
           remainingShards: 0,
+          bagged: true,
+          packageState: 'SEALED',
           resetSignal: state.resetSignal + 1,
           cabinetOpen: false,
           lastSecretDiscovery: null,
@@ -261,15 +269,28 @@ export const useGameStore = create<GameState>()(
         set((state) => ({ secretHintsEnabled: !state.secretHintsEnabled })),
 
       setCrustState: (crustPhase, crustIntegrity, remainingShards) =>
-        set({ crustPhase, crustIntegrity, remainingShards }),
+        set((state) => ({
+          crustPhase,
+          crustIntegrity,
+          remainingShards,
+          packageState: !state.bagged
+            ? 'UNBAGGED'
+            : crustPhase === 'intact'
+              ? state.packageState === 'PRESSED'
+                ? 'PRESSED'
+                : 'SEALED'
+              : 'CRACKED',
+        })),
 
       triggerRestore: () =>
         set((state) => ({
           crustPhase: 'intact',
           crustIntegrity: 1,
           remainingShards: 0,
+          bagged: true,
+          packageState: 'SEALED',
           resetSignal: state.resetSignal + 1,
-          toastMessage: '已复原为崭新状态',
+          toastMessage: '已复原完整包装与初始状态',
         })),
 
       markInteracted: () => {
@@ -280,10 +301,28 @@ export const useGameStore = create<GameState>()(
       toggleMuted: () => set((state) => ({ muted: !state.muted })),
       toggleAmbience: () => set((state) => ({ ambienceEnabled: !state.ambienceEnabled })),
       toggleBagged: () =>
-        set((state) => ({
-          bagged: !state.bagged,
-          toastMessage: !state.bagged ? '已装入透明正方形塑封袋' : '已拆开透明塑封袋',
-        })),
+        set((state) => {
+          const nextBagged = !state.bagged;
+          return {
+            bagged: nextBagged,
+            packageState: !nextBagged
+              ? 'UNBAGGED'
+              : state.crustPhase !== 'intact'
+                ? 'CRACKED'
+                : 'SEALED',
+            toastMessage: nextBagged ? '已重新装入透明正方形塑封袋' : '正在拆开透明塑封袋',
+          };
+        }),
+
+      setPackagePressed: (pressed) =>
+        set((state) => {
+          if (!state.bagged) return state;
+          if (pressed) {
+            return state.packageState === 'PRESSED' ? state : { packageState: 'PRESSED' };
+          }
+          const restState: PackageState = state.crustPhase !== 'intact' ? 'CRACKED' : 'SEALED';
+          return state.packageState === restState ? state : { packageState: restState };
+        }),
 
       setCabinetOpen: (cabinetOpen) =>
         set({ cabinetOpen, feelPanelOpen: false, settingsOpen: false }),

@@ -5,7 +5,7 @@ import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { SquishyToyMesh } from './SquishyToyMesh';
 import { CrispyCrustLayer } from './CrispyCrustLayer';
-import { PlasticBagMesh, createPouchTouchBridge } from './PlasticBagMesh';
+import { PackageWrapper, createPouchTouchBridge } from './PackageWrapper';
 import { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
@@ -38,67 +38,22 @@ function createTabletopTextures() {
   studioSurfaceMap.wrapT = THREE.RepeatWrapping;
   studioSurfaceMap.repeat.set(4, 4);
 
-  const cSize = 256;
-  const cerCanvas = document.createElement('canvas');
-  cerCanvas.width = cSize;
-  cerCanvas.height = cSize;
-  const cCtx = cerCanvas.getContext('2d')!;
-  cCtx.fillStyle = '#3B3633';
-  cCtx.fillRect(0, 0, cSize, cSize);
-  for (let i = 0; i < 700; i++) {
-    const x = Math.random() * cSize;
-    const y = Math.random() * cSize;
-    const v = Math.random() > 0.45 ? 74 : 38;
-    cCtx.fillStyle = `rgba(${v + 6}, ${v + 2}, ${v}, 0.18)`;
-    cCtx.fillRect(x, y, 2, 2);
-  }
-  const ceramicMap = new THREE.CanvasTexture(cerCanvas);
-  ceramicMap.colorSpace = THREE.SRGBColorSpace;
-
-  return { studioSurfaceMap, ceramicMap };
+  return { studioSurfaceMap };
 }
 
-const StudioTabletopStage: React.FC<{ showDessertPlate: boolean }> = ({ showDessertPlate }) => {
-  const { plateGeo, studioSurfaceMap, ceramicMap } = useMemo(() => {
-    const pts = [
-      new THREE.Vector2(0.0, -0.09),
-      new THREE.Vector2(1.55, -0.09),
-      new THREE.Vector2(1.96, -0.055),
-      new THREE.Vector2(2.24, 0.052),
-      new THREE.Vector2(2.28, 0.08),
-      new THREE.Vector2(2.2, 0.088),
-      new THREE.Vector2(1.95, 0.02),
-      new THREE.Vector2(1.6, -0.002),
-      new THREE.Vector2(0.0, -0.002),
-    ];
-    const pGeo = new THREE.LatheGeometry(pts, 72);
-    pGeo.computeVertexNormals();
-    const maps = createTabletopTextures();
-    return { plateGeo: pGeo, ...maps };
-  }, []);
+const StudioTabletopStage: React.FC = () => {
+  const { studioSurfaceMap } = useMemo(() => createTabletopTextures(), []);
 
   useEffect(() => {
     return () => {
-      plateGeo.dispose();
       studioSurfaceMap.dispose();
-      ceramicMap.dispose();
     };
-  }, [plateGeo, studioSurfaceMap, ceramicMap]);
+  }, [studioSurfaceMap]);
 
   return (
     <group position={[0, -0.002, 0]}>
-      {showDessertPlate && (
-        <mesh geometry={plateGeo} receiveShadow castShadow>
-          <meshStandardMaterial map={ceramicMap} roughness={0.74} metalness={0.04} />
-        </mesh>
-      )}
-
-      {/* Clean matte warm cream food-photography tabletop */}
-      <mesh
-        receiveShadow
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[0, showDessertPlate ? -0.092 : -0.002, 0]}
-      >
+      {/* Clean consistent matte warm cream food-photography tabletop for ALL 4 toys */}
+      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.002, 0]}>
         <circleGeometry args={[14, 64]} />
         <meshStandardMaterial map={studioSurfaceMap} roughness={0.96} metalness={0.0} />
       </mesh>
@@ -121,12 +76,18 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
   const stageGroupRef = useRef<THREE.Group>(null);
   const controlsRef = useRef<OrbitControlsImpl>(null);
 
-  // Shared real-time communication channels between SweetPotatoMesh and PlasticBagMesh
+  // Shared real-time communication channels between active FoodModel / CrispyCrustLayer and PackageWrapper
   const pouchBridgeRef = useRef(createPouchTouchBridge());
   const surfaceFieldRef = useRef(new SweetPotatoSurfaceField());
+  const crispyShellMeshRef = useRef<THREE.Mesh | null>(null);
 
   const shakeAmountRef = useRef(0);
   const [shatterPopCount, setShatterPopCount] = useState(0);
+
+  // Reset shatterPopCount when switching toys so shatter impulse/honey particles NEVER leak to Purple Yam or Peach Jelly!
+  useEffect(() => {
+    setShatterPopCount(0);
+  }, [currentToyId]);
 
   const triggerShake = useCallback((strength: number) => {
     shakeAmountRef.current = Math.min(1, shakeAmountRef.current + strength * 0.72);
@@ -154,12 +115,10 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
 
   const isSweetPotato =
     currentToyId === 'roasted-sweet-potato' || currentToyId === 'crispy-sweet-potato';
-  const showPouch = isSweetPotato && bagged;
-  const showDessertPlate = !isSweetPotato;
   const isCoveredByCrust = toyDef.hasCrispyShell && crustPhase !== 'shattered';
 
-  // Gentle natural diagonal rest angle inside the square pouch
-  const potatoRotY = isSweetPotato ? 0.52 : 0;
+  // Gentle natural diagonal rest angle inside the unified square bag for sweet potatoes
+  const potatoRotY = isSweetPotato ? 0.48 : 0;
 
   return (
     <>
@@ -221,40 +180,43 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
       </Environment>
 
       <group ref={stageGroupRef}>
-        <StudioTabletopStage showDessertPlate={showDessertPlate} />
+        <StudioTabletopStage />
 
-        {/* Sweet Potato / Core */}
-        <group rotation={[0, potatoRotY, 0]}>
-          <SquishyToyMesh
-            key={currentToyId}
-            toyId={currentToyId}
-            physics={physics}
-            bagged={showPouch}
-            pouchBridgeRef={pouchBridgeRef}
-            surfaceFieldRef={surfaceFieldRef}
-            coveredByCrust={isCoveredByCrust}
-            shatterPopCount={shatterPopCount}
-            onToyDragStateChange={onInteractingChange}
-          />
-
-          {toyDef.hasCrispyShell && (
-            <CrispyCrustLayer
-              physics={physics}
-              bagged={showPouch}
-              pouchBridgeRef={pouchBridgeRef}
-              onCameraShake={triggerShake}
-              onCoreShatterImpulse={triggerCoreShatterPop}
-              onInteractingChange={onInteractingChange}
-            />
-          )}
-        </group>
-
-        {/* Independent 3D Soft Thin-Film Plastic Bag draped live over the sweet potato's deformed surface! */}
-        <PlasticBagMesh
-          visible={showPouch}
+        {/* Unified Transparent Square Plastic Bag wrapping ALL 4 toys by default! */}
+        <PackageWrapper
+          bagged={bagged}
           bridgeRef={pouchBridgeRef}
           surfaceFieldRef={surfaceFieldRef}
-        />
+        >
+          <group rotation={[0, potatoRotY, 0]}>
+            <SquishyToyMesh
+              key={currentToyId}
+              toyId={currentToyId}
+              physics={physics}
+              bagged={bagged}
+              pouchBridgeRef={pouchBridgeRef}
+              surfaceFieldRef={surfaceFieldRef}
+              crispyShellMeshRef={crispyShellMeshRef}
+              coveredByCrust={isCoveredByCrust}
+              shatterPopCount={currentToyId === 'crispy-sweet-potato' ? shatterPopCount : 0}
+              onToyDragStateChange={onInteractingChange}
+            />
+
+            {toyDef.hasCrispyShell && (
+              <CrispyCrustLayer
+                physics={physics}
+                bagged={bagged}
+                potatoRotY={potatoRotY}
+                pouchBridgeRef={pouchBridgeRef}
+                surfaceFieldRef={surfaceFieldRef}
+                shellMeshOutRef={crispyShellMeshRef}
+                onCameraShake={triggerShake}
+                onCoreShatterImpulse={triggerCoreShatterPop}
+                onInteractingChange={onInteractingChange}
+              />
+            )}
+          </group>
+        </PackageWrapper>
 
         <ContactShadows
           key={currentToyId}
@@ -309,7 +271,7 @@ export const StudioScene: React.FC = () => {
       <Canvas
         shadows="percentage"
         dpr={[1, 2]}
-        camera={{ position: [0.14, 2.22, 3.28], fov: 32, near: 0.1, far: 40 }}
+        camera={{ position: [0.14, 2.28, 3.38], fov: 32, near: 0.1, far: 40 }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,

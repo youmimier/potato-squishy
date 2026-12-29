@@ -41,8 +41,6 @@ export const BottomDock: React.FC = () => {
     asmrAudio.playPlasticCrinkle(0.75);
   };
 
-  const isSweetPotato =
-    currentToyId === 'roasted-sweet-potato' || currentToyId === 'crispy-sweet-potato';
   const isCrustBroken =
     currentToyId === 'crispy-sweet-potato' && crustPhase !== 'intact';
   const isOrbitLock = interactionMode === 'orbit';
@@ -75,19 +73,17 @@ export const BottomDock: React.FC = () => {
         })}
       </nav>
 
-      {/* Calm, Zero-Friction Utility Pill */}
+      {/* Calm, Zero-Friction Utility Pill (Unified bag toggle available for ALL 4 toys!) */}
       <div className="control-bar">
-        {isSweetPotato && (
-          <button
-            type="button"
-            className={`dock-action-btn ${bagged ? 'is-active' : ''}`}
-            onClick={handleToggleBag}
-            title={bagged ? '点击拆开塑封袋' : '点击装回透明塑封袋'}
-          >
-            <Package size={15} />
-            <span>{bagged ? '拆袋' : '套袋'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className={`dock-action-btn ${bagged ? 'is-active' : ''}`}
+          onClick={handleToggleBag}
+          title={bagged ? '点击拆开塑封袋' : '点击装回透明塑封袋'}
+        >
+          <Package size={15} />
+          <span>{bagged ? '拆袋' : '套袋'}</span>
+        </button>
 
         <button
           type="button"

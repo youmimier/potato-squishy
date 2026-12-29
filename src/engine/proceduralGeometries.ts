@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { createPhotoCrispyCoreTextures } from './photoSweetPotatoTexture';
 import {
+  createRealisticCrispyCorePBRMaps,
   createRealisticSweetPotatoGeometry,
   createRealisticSweetPotatoPBRMaps,
 } from './sweetPotatoModel';
@@ -141,11 +141,11 @@ export function evaluateSweetPotatoPoint(
 
 export function createToyGeometry(toyId: ToyId): THREE.BufferGeometry {
   if (toyId === 'roasted-sweet-potato') {
-    // V2.0 Irregular Asymmetric Botanical Sweet Potato with hidden bottom UV seam + uv1 for AO!
-    return createRealisticSweetPotatoGeometry();
+    return createRealisticSweetPotatoGeometry(1.0);
   }
   if (toyId === 'crispy-sweet-potato') {
-    return buildSweetPotatoMesh(true);
+    // Share the natural irregular sweet-potato geometry for the soft core inside the candied sugar shell!
+    return createRealisticSweetPotatoGeometry(0.985);
   }
   if (toyId === 'purple-yam-cream') {
     return buildPurpleYamMontBlancGeometry();
@@ -154,63 +154,8 @@ export function createToyGeometry(toyId: ToyId): THREE.BufferGeometry {
 }
 
 export function createCrispyShellGeometry(): THREE.BufferGeometry {
-  // Orient sphere poles along X (natural tapered root ends) — zero top-surface pole pinching!
-  const geo = new THREE.SphereGeometry(1, 72, 48);
-  geo.rotateZ(Math.PI / 2);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-
-  for (let i = 0; i < pos.count; i++) {
-    const ux = pos.getX(i);
-    const uy = pos.getY(i);
-    const uz = pos.getZ(i);
-
-    const dripPool = uy < -0.2 ? 0.02 * (-uy - 0.2) : 0;
-    const glazeVar = 1.068 + dripPool + (fbm3(ux * 4.5 + 4, uy * 4.5, uz * 4.5) - 0.5) * 0.02;
-    const p = evaluateSweetPotatoPoint(ux, uy, uz, glazeVar);
-    pos.setXYZ(i, p.x, p.y, p.z);
-
-    colors[i * 3] = 1;
-    colors[i * 3 + 1] = 1;
-    colors[i * 3 + 2] = 1;
-  }
-
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  recenterAbovePlate(geo);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function buildSweetPotatoMesh(isPeeledCore: boolean): THREE.BufferGeometry {
-  // Poles along X -> smooth, natural organic mesh with zero polar pinch on top belly!
-  const geo = new THREE.SphereGeometry(1, 84, 56);
-  geo.rotateZ(Math.PI / 2);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const uvAttr = geo.attributes.uv as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-
-  for (let i = 0; i < pos.count; i++) {
-    const ux = pos.getX(i);
-    const uy = pos.getY(i);
-    const uz = pos.getZ(i);
-
-    const p = evaluateSweetPotatoPoint(ux, uy, uz, isPeeledCore ? 0.985 : 1.0);
-    pos.setXYZ(i, p.x, p.y, p.z);
-
-    const uAxial = THREE.MathUtils.clamp((ux + 1) * 0.5, 0.002, 0.998);
-    const vWrap = (Math.atan2(uy, uz) / (Math.PI * 2) + 1) % 1;
-    uvAttr.setXY(i, uAxial, vWrap);
-
-    colors[i * 3] = 1;
-    colors[i * 3 + 1] = 1;
-    colors[i * 3 + 2] = 1;
-  }
-
-  uvAttr.needsUpdate = true;
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  recenterAbovePlate(geo);
-  geo.computeVertexNormals();
-  return geo;
+  // Thin amber sugar shell tightly wrapping the natural irregular sweet potato silhouette (strictly inside the bag!)
+  return createRealisticSweetPotatoGeometry(1.055);
 }
 
 function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
@@ -248,11 +193,11 @@ function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
     const tipDrift = Math.pow(Math.max(0, h - 0.74) / 0.26, 2.1) * 0.14;
     const rHoriz = Math.sqrt(ux * ux + uz * uz) || 1e-4;
 
-    const x = (ux / rHoriz) * radial * 0.78 + tipDrift * 0.8;
-    let y = (h - 0.46) * 1.22;
-    const z = (uz / rHoriz) * radial * 0.78 + tipDrift * 0.25;
+    const x = (ux / rHoriz) * radial * 0.62 + tipDrift * 0.58;
+    let y = (h - 0.46) * 0.78;
+    const z = (uz / rHoriz) * radial * 0.62 + tipDrift * 0.18;
 
-    if (h < 0.14) y = -0.56 + h * 0.35;
+    if (h < 0.14) y = -0.36 + h * 0.24;
 
     pos.setXYZ(i, x, y, z);
 
@@ -277,14 +222,16 @@ function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
 }
 
 function buildRealPeachJellyGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, 72, 52);
+  // Soft, plump, slightly asymmetric white-peach jelly cushion fitting naturally inside the square pouch!
+  const geo = new THREE.SphereGeometry(1, 76, 56);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
 
-  const cIvory = new THREE.Color('#F5EFE5');
-  const cPalePeach = new THREE.Color('#EFC3BC');
-  const cRipeBlush = new THREE.Color('#DC8B8E');
-  const cDeepBlush = new THREE.Color('#C46670');
+  // Soft translucent Japanese white-peach jelly palette: milky peach-ivory -> soft peach pink -> coral blush
+  const cIvory = new THREE.Color('#FBF2EB');
+  const cSoftPeach = new THREE.Color('#F8C9C3');
+  const cCoralBlush = new THREE.Color('#F09B9E');
+  const cTipBlush = new THREE.Color('#E37C87');
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -293,34 +240,38 @@ function buildRealPeachJellyGeometry(): THREE.BufferGeometry {
     const uz = pos.getZ(i);
 
     const h = (uy + 1) * 0.5;
+    // Gentle organic peach crown & subtle natural softness/asymmetry (never a plain sphere!)
     const tipPinch = Math.pow(Math.max(0, h - 0.62) / 0.38, 2.0);
-    const tipLift = tipPinch * 0.16;
-    const organicAsym = (fbm3(ux * 2.5 + 3, uy * 2.5, uz * 2.5) - 0.5) * 0.038;
-    const widthProfile = 1.0 - tipPinch * 0.18 + Math.sin(h * Math.PI) * 0.06 + organicAsym;
+    const tipLift = tipPinch * 0.085;
+    const organicAsym = (fbm3(ux * 2.4 + 2.8, uy * 2.4 - 1.1, uz * 2.4 + 4.2) - 0.5) * 0.048;
+    const softDimple = -0.025 * Math.exp(-Math.pow(ux - 0.34, 2) / 0.09 - Math.pow(uy - 0.12, 2) / 0.12 - Math.pow(uz - 0.72, 2) / 0.18);
+    const widthProfile = 1.0 - tipPinch * 0.16 + Math.sin(h * Math.PI) * 0.07 + organicAsym + softDimple;
 
+    // Signature soft peach suture cleft running down the front (+Z)
     const frontMask = THREE.MathUtils.smoothstep(uz, -0.05, 0.85);
-    const seamGauss = Math.exp(-(ux * ux) / 0.048);
-    const heightMask = Math.sin(Math.pow(h, 0.85) * Math.PI);
-    const cleftDepth = 0.11 * seamGauss * frontMask * heightMask;
+    const seamGauss = Math.exp(-(ux * ux) / 0.058);
+    const heightMask = Math.sin(Math.pow(h, 0.82) * Math.PI);
+    const cleftDepth = 0.095 * seamGauss * frontMask * heightMask;
 
-    const cheekFull = 0.038 * Math.exp(-Math.pow(Math.abs(ux) - 0.44, 2) / 0.14) * heightMask;
+    const cheekFull = 0.04 * Math.exp(-Math.pow(Math.abs(ux) - 0.44, 2) / 0.14) * heightMask;
 
-    const x = ux * (0.8 * widthProfile + cheekFull);
-    let y = uy * 0.72 + tipLift;
-    const z = uz * (0.76 * widthProfile) - cleftDepth;
+    // Plump soft cushion proportions (~1.16 wide, ~0.72 tall, ~1.10 deep) fitting comfortably inside the square bag!
+    const x = ux * (0.58 * widthProfile + cheekFull);
+    let y = uy * 0.38 + tipLift;
+    const z = uz * (0.55 * widthProfile) - cleftDepth;
 
-    if (y < -0.6) y = -0.6 + (y + 0.6) * 0.25;
+    if (y < -0.3) y = -0.3 + (y + 0.3) * 0.22;
 
     pos.setXYZ(i, x, y, z);
 
-    const n = fbm3(ux * 4.5, uy * 4.5, uz * 4.5);
-    const blushT = THREE.MathUtils.smoothstep(h, 0.22, 0.84);
-    const tipT = THREE.MathUtils.smoothstep(h, 0.68, 1.0);
-    const cleftTint = seamGauss * frontMask * 0.2;
+    const n = fbm3(ux * 4.2, uy * 4.2, uz * 4.2);
+    const blushT = THREE.MathUtils.smoothstep(h, 0.18, 0.82);
+    const tipT = THREE.MathUtils.smoothstep(h, 0.64, 1.0);
+    const cleftTint = seamGauss * frontMask * 0.24;
 
-    tmp.copy(cIvory).lerp(cPalePeach, blushT * 0.75 + n * 0.12);
-    tmp.lerp(cRipeBlush, Math.min(1, THREE.MathUtils.smoothstep(h, 0.48, 0.94) * 0.72 + cleftTint));
-    tmp.lerp(cDeepBlush, tipT * 0.48);
+    tmp.copy(cIvory).lerp(cSoftPeach, blushT * 0.78 + n * 0.1);
+    tmp.lerp(cCoralBlush, Math.min(1, THREE.MathUtils.smoothstep(h, 0.42, 0.92) * 0.72 + cleftTint));
+    tmp.lerp(cTipBlush, tipT * 0.45);
 
     colors[i * 3] = tmp.r;
     colors[i * 3 + 1] = tmp.g;
@@ -408,7 +359,7 @@ export function createMicroSurfaceTextures(toyId: ToyId): PhotorealTextureSet {
     return createRealisticSweetPotatoPBRMaps();
   }
   if (toyId === 'crispy-sweet-potato') {
-    return createPhotoCrispyCoreTextures();
+    return createRealisticCrispyCorePBRMaps();
   }
   if (toyId === 'purple-yam-cream') {
     return buildPurpleYamCreamTextures();

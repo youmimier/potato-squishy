@@ -15,7 +15,7 @@ import {
   SurpriseParticleSystem,
 } from './TactileSurprises';
 import { SecretReveals } from './SecretReveals';
-import type { PouchTouchBridge } from './PlasticBagMesh';
+import type { PouchTouchBridge } from './PackageWrapper';
 import type { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
 
@@ -25,6 +25,8 @@ interface SquishyToyMeshProps {
   bagged?: boolean;
   pouchBridgeRef?: React.MutableRefObject<PouchTouchBridge>;
   surfaceFieldRef?: React.MutableRefObject<SweetPotatoSurfaceField>;
+  /** Optional intact crispy shell mesh ref so FrontFilm drapes cleanly over the outer sugar shell */
+  crispyShellMeshRef?: React.MutableRefObject<THREE.Mesh | null>;
   /** True when crispy shell is still covering the inner core */
   coveredByCrust?: boolean;
   /** External impulse counter triggered when crispy shell shatters */
@@ -38,6 +40,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   bagged = false,
   pouchBridgeRef,
   surfaceFieldRef,
+  crispyShellMeshRef,
   coveredByCrust = false,
   shatterPopCount = 0,
   onToyDragStateChange,
@@ -50,6 +53,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const resetSignal = useGameStore((s) => s.resetSignal);
   const recordSquish = useGameStore((s) => s.recordSquish);
   const markInteracted = useGameStore((s) => s.markInteracted);
+  const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
   const discoverSecret = useGameStore((s) => s.discoverSecret);
   const crustPhase = useGameStore((s) => s.crustPhase);
@@ -245,6 +249,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       if (pouchBridgeRef) {
         pouchBridgeRef.current.active = false;
       }
+      setPackagePressed(false);
       onToyDragStateChange(false);
 
       // ==================== 快速划动手势：剥 / 抹平 / 切开 ====================
@@ -355,6 +360,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     swipeDyRef.current = 0;
     reversalCountRef.current = 0;
     lastDragDirRef.current.set(0, 0, 0);
+    setPackagePressed(true);
     onToyDragStateChange(true);
 
     const localPoint = mesh.worldToLocal(e.point.clone());
@@ -416,13 +422,14 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     }
   };
 
-  // Scale inner core subtly smaller (0.93x) while covered by the crispy shell so it NEVER clips through!
-  const targetScale = coveredByCrust ? 0.93 : 1.0;
+  // Scale inner core subtly smaller (0.95x) while covered by the crispy shell so it NEVER clips through!
+  const targetScale = coveredByCrust ? 0.95 : 1.0;
   const fieldSyncedFramesRef = useRef(0);
 
   useEffect(() => {
     fieldSyncedFramesRef.current = 0;
-  }, [toyId, resetSignal, bagged]);
+    surfaceFieldRef?.current.clear();
+  }, [toyId, resetSignal, bagged, coveredByCrust, surfaceFieldRef]);
 
   useFrame((_, rawDelta) => {
     const rawDt = Math.min(rawDelta, 0.05);
@@ -549,14 +556,15 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     const activeEnergy = deformer.step(dt, physics, isHoldingRef.current);
 
-    // Sync LIVE deformed sweet-potato surface into SweetPotatoSurfaceField so PlasticBagMesh
-    // drapes tightly over every bump, indentation & bulge in real time with ZERO clipping!
+    // Sync LIVE deformed toy surface (and intact crispy shell when present) into SweetPotatoSurfaceField
+    // so PackageWrapper's FrontFilm drapes cleanly over ALL 4 toys with ZERO clipping!
     if (
       bagged &&
       surfaceFieldRef &&
-      (isHoldingRef.current || activeEnergy > 0.002 || fieldSyncedFramesRef.current < 4)
+      (isHoldingRef.current || activeEnergy > 0.002 || fieldSyncedFramesRef.current < 8)
     ) {
-      surfaceFieldRef.current.updateFromMesh(mesh);
+      const secondary = coveredByCrust ? crispyShellMeshRef?.current ?? null : null;
+      surfaceFieldRef.current.updateFromMesh(mesh, secondary);
       fieldSyncedFramesRef.current++;
     }
 
@@ -595,33 +603,34 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const materialProps = useMemo(() => {
     if (toyId === 'roasted-sweet-potato') {
-      // V2.0 Natural Matte Roasted Sweet Potato PBR (BaseColor + Normal + Roughness + AO, ZERO plastic clearcoat!)
+      // Natural warm matte roasted sweet potato PBR (soft organic roasted skin, NOT charcoal or tree bark!)
       return {
         vertexColors: true,
         map: textures.map,
         normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(1.35, 1.35),
-        roughness: 1.0,
+        normalScale: new THREE.Vector2(0.58, 0.58),
+        roughness: 0.96,
         roughnessMap: textures.roughnessMap,
         aoMap: textures.aoMap,
-        aoMapIntensity: 0.78,
+        aoMapIntensity: 0.42,
         metalness: 0.0,
-        clearcoat: 0.0,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.52,
       };
     }
 
     if (toyId === 'crispy-sweet-potato') {
-      // 1:1 Peeled moist fibrous golden-orange baked honey sweet potato core
+      // Natural moist fibrous golden-orange baked honey sweet potato inner core (NOT shiny plastic!)
       return {
         vertexColors: true,
         map: textures.map,
         normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(1.05, 1.05),
-        roughness: 0.92,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.88,
         roughnessMap: textures.roughnessMap,
         metalness: 0.0,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.18,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.34,
       };
     }
 
@@ -630,32 +639,32 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       return {
         vertexColors: true,
         normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughness: 0.62,
+        normalScale: new THREE.Vector2(0.82, 0.82),
+        roughness: 0.64,
         roughnessMap: textures.roughnessMap,
         metalness: 0.0,
-        clearcoat: 0.12,
-        clearcoatRoughness: 0.48,
-        sheen: 0.45,
-        sheenRoughness: 0.7,
+        clearcoat: 0.1,
+        clearcoatRoughness: 0.52,
+        sheen: 0.42,
+        sheenRoughness: 0.72,
         sheenColor: new THREE.Color('#F2E9DF'),
       };
     }
 
-    // Real chilled Japanese Hakuto white-peach konjac jelly
+    // Soft translucent Japanese Hakuto white-peach konjac jelly (gentle internal glow, NOT opaque rubber!)
     return {
       vertexColors: true,
       normalMap: textures.normalMap,
-      normalScale: new THREE.Vector2(0.42, 0.42),
-      roughness: 0.06,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughness: 0.11,
       metalness: 0.0,
-      transmission: 0.64,
-      thickness: 1.75,
+      transmission: 0.54,
+      thickness: 1.15,
       ior: 1.36,
-      attenuationColor: new THREE.Color('#E88F96'),
-      attenuationDistance: 1.9,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
+      attenuationColor: new THREE.Color('#FF9CA6'),
+      attenuationDistance: 1.4,
+      clearcoat: 0.58,
+      clearcoatRoughness: 0.14,
     };
   }, [textures, toyId]);
 
@@ -693,7 +702,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
  */
 const RealisticMintGarnish: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
   const leafGroupRef = useRef<THREE.Group>(null);
-  const basePos = useMemo(() => new THREE.Vector3(0.04, 1.48, -0.05), []);
+  const basePos = useMemo(() => new THREE.Vector3(0.03, 0.72, -0.03), []);
   const anchorIdx = useMemo(() => deformer.findNearestVertex(basePos), [deformer, basePos]);
   const livePos = useMemo(() => new THREE.Vector3(), []);
   const dispScratch = useMemo(() => new THREE.Vector3(), []);
@@ -702,7 +711,7 @@ const RealisticMintGarnish: React.FC<{ deformer: SoftBodyDeformer }> = ({ deform
     if (!leafGroupRef.current) return;
     deformer.getLiveVertexPosition(anchorIdx, livePos);
     deformer.getVertexDisplacement(anchorIdx, dispScratch);
-    leafGroupRef.current.position.set(livePos.x, livePos.y + 0.02, livePos.z);
+    leafGroupRef.current.position.set(livePos.x, livePos.y + 0.014, livePos.z);
     leafGroupRef.current.rotation.set(
       0.15 + dispScratch.z * 1.1 + deformer.currentWobble * 0.26,
       0.4,
@@ -712,13 +721,13 @@ const RealisticMintGarnish: React.FC<{ deformer: SoftBodyDeformer }> = ({ deform
 
   return (
     <group ref={leafGroupRef} position={[basePos.x, basePos.y, basePos.z]} rotation={[0.15, 0.4, -0.1]}>
-      <mesh position={[0.12, 0.015, 0.04]} rotation={[0.32, 0.2, -0.5]} scale={[0.18, 0.02, 0.09]} castShadow>
-        <sphereGeometry args={[1, 18, 12]} />
-        <meshStandardMaterial color="#3B6138" roughness={0.62} />
+      <mesh position={[0.09, 0.01, 0.03]} rotation={[0.3, 0.2, -0.45]} scale={[0.14, 0.016, 0.072]} castShadow>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshStandardMaterial color="#456E40" roughness={0.62} />
       </mesh>
-      <mesh position={[-0.1, 0.005, -0.02]} rotation={[0.2, -0.4, 0.56]} scale={[0.13, 0.018, 0.07]} castShadow>
-        <sphereGeometry args={[1, 18, 12]} />
-        <meshStandardMaterial color="#4B7245" roughness={0.64} />
+      <mesh position={[-0.08, 0.004, -0.02]} rotation={[0.2, -0.4, 0.5]} scale={[0.105, 0.014, 0.056]} castShadow>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshStandardMaterial color="#557F4E" roughness={0.64} />
       </mesh>
     </group>
   );

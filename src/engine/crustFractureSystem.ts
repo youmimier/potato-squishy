@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { evaluateSweetPotatoPoint } from './proceduralGeometries';
-import { paintCrispyShellPhotoBase } from './photoSweetPotatoTexture';
+import {
+  evaluateRealisticSweetPotato,
+  paintSeamlessAmberShellBase,
+} from './sweetPotatoModel';
 
 /**
  * Dynamic UV crack canvas generator for the Crispy Wax-Coated Sweet Potato.
@@ -8,7 +10,7 @@ import { paintCrispyShellPhotoBase } from './photoSweetPotatoTexture';
  * with realistic wax stress-whitening halos and bump depth!
  */
 export class CrustCrackCanvas {
-  public readonly width = 1024;
+  public readonly width = 512;
   public readonly height = 512;
 
   private readonly colorCanvas: HTMLCanvasElement;
@@ -43,22 +45,10 @@ export class CrustCrackCanvas {
   }
 
   public clear(): void {
-    // Immediate deep ruby-amber base fallback while photo pixels paint
-    this.colorCtx.clearRect(0, 0, this.width, this.height);
-    this.colorCtx.fillStyle = '#B54510';
-    this.colorCtx.fillRect(0, 0, this.width, this.height);
-
-    this.bumpCtx.fillStyle = '#808080';
-    this.bumpCtx.fillRect(0, 0, this.width, this.height);
-
+    // 100% seamless 3D-object-space translucent caramelized amber sugar-shell base (ZERO UV seams!)
+    paintSeamlessAmberShellBase(this.colorCtx, this.bumpCtx, this.width, this.height);
     this.colorTexture.needsUpdate = true;
     this.bumpTexture.needsUpdate = true;
-
-    // Paint the exact crystallized burnt-amber candied sugar shell directly from the user's photo!
-    paintCrispyShellPhotoBase(this.colorCtx, this.bumpCtx, this.width, this.height, () => {
-      this.colorTexture.needsUpdate = true;
-      this.bumpTexture.needsUpdate = true;
-    });
   }
 
   /**
@@ -220,63 +210,137 @@ export interface SparkleDustParticle {
   size: number;
 }
 
-// Deep ruby-amber to glowing candied-orange glass shard hues matching the user's reference photo!
-const SHARD_COLORS = ['#C4480D', '#DC6612', '#AE390A', '#E68018', '#B8400C', '#D25810'];
+// Translucent light-amber to deep-caramel sugar glass hues (thin fractured hard candy!)
+const SHARD_COLORS = [
+  '#C95A10',
+  '#E07B1A',
+  '#A53B09',
+  '#EE9828',
+  '#B8480C',
+  '#8B2B06',
+  '#D86C14',
+  '#F2AC38',
+];
 
 /**
- * Generates 6 distinct irregular beveled polygonal 3D wax-crust shard geometries
- * (with real crispy shell thickness!) reused across fallen and crushed shards.
+ * Generates 8 distinct THIN, SHARP, IRREGULAR fractured amber sugar-glass shards
+ * (NOT chunky opaque geometric blocks!).
+ * Varied silhouettes: elongated jagged splinters, sharp triangular shards, curved shell crescents.
  */
 export function createShardVariantGeometries(): THREE.BufferGeometry[] {
-  const variants: THREE.BufferGeometry[] = [];
+  const outlines: Array<Array<[number, number]>> = [
+    // 0: Sharp jagged triangle splinter
+    [
+      [-0.22, -0.09],
+      [0.04, -0.13],
+      [0.25, -0.03],
+      [0.11, 0.08],
+      [-0.08, 0.14],
+      [-0.19, 0.03],
+    ],
+    // 1: Curved thin shell plate with notched fracture edge
+    [
+      [-0.24, -0.11],
+      [-0.02, -0.16],
+      [0.18, -0.09],
+      [0.24, 0.04],
+      [0.09, 0.12],
+      [-0.03, 0.07],
+      [-0.16, 0.14],
+    ],
+    // 2: Elongated sharp caramel dagger shard
+    [
+      [-0.28, -0.05],
+      [0.02, -0.09],
+      [0.27, -0.01],
+      [0.14, 0.07],
+      [-0.12, 0.08],
+    ],
+    // 3: Asymmetric chipped crescent flake
+    [
+      [-0.2, -0.12],
+      [0.06, -0.1],
+      [0.22, -0.02],
+      [0.14, 0.13],
+      [-0.04, 0.09],
+      [-0.18, 0.05],
+    ],
+    // 4: Small sharp angular candy chip
+    [
+      [-0.16, -0.09],
+      [0.08, -0.12],
+      [0.18, 0.02],
+      [0.02, 0.13],
+      [-0.14, 0.06],
+    ],
+    // 5: Irregular snapped-glass shard with concave bite
+    [
+      [-0.23, -0.08],
+      [-0.05, -0.15],
+      [0.15, -0.12],
+      [0.24, 0.02],
+      [0.06, 0.05],
+      [0.09, 0.15],
+      [-0.15, 0.1],
+    ],
+    // 6: Tapered glass wedge
+    [
+      [-0.21, -0.06],
+      [0.12, -0.11],
+      [0.25, 0.03],
+      [-0.04, 0.11],
+    ],
+    // 7: Wide jagged sugar crust flake
+    [
+      [-0.26, -0.07],
+      [-0.08, -0.14],
+      [0.16, -0.1],
+      [0.22, 0.06],
+      [0.04, 0.15],
+      [-0.19, 0.11],
+    ],
+  ];
 
-  for (let v = 0; v < 6; v++) {
-    const sides = 5 + (v % 3); // 5, 6, or 7 irregular jagged edges
+  return outlines.map((pts, v) => {
     const shape = new THREE.Shape();
-    const baseRadius = 0.24;
-
-    for (let s = 0; s < sides; s++) {
-      const a = (s / sides) * Math.PI * 2 + (v * 0.73 + s * 0.21);
-      const jitterR = baseRadius * (0.62 + (((s * 37 + v * 53) % 100) / 100) * 0.56);
-      const px = Math.cos(a) * jitterR;
-      const py = Math.sin(a) * jitterR;
-      if (s === 0) shape.moveTo(px, py);
-      else shape.lineTo(px, py);
+    shape.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      shape.lineTo(pts[i][0], pts[i][1]);
     }
     shape.closePath();
 
+    // Very thin fractured sugar-glass thickness (0.011 + micro-bevel = crisp glass edge!)
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.048,
+      depth: 0.011,
       bevelEnabled: true,
-      bevelThickness: 0.014,
-      bevelSize: 0.012,
-      bevelSegments: 2,
+      bevelThickness: 0.0038,
+      bevelSize: 0.0045,
+      bevelSegments: 1,
     });
 
-    // Gently curve the shard like a real peeled wax-crust flake!
+    // Subtle organic shell curvature + slight edge warp so every shard catches specular highlights uniquely
     const pos = geo.attributes.position as THREE.BufferAttribute;
+    const curveStrength = 0.28 + (v % 3) * 0.1;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
       const z = pos.getZ(i);
-      const curve = -(x * x + y * y) * 0.55;
+      const curve = -(x * x + y * y) * curveStrength + x * y * 0.08 * (v % 2 === 0 ? 1 : -1);
       pos.setZ(i, z + curve);
     }
 
     geo.center();
     geo.computeVertexNormals();
-    variants.push(geo);
-  }
-
-  return variants;
+    return geo;
+  });
 }
 
 let nextShardId = 1;
 let nextParticleId = 1;
 
 /**
- * Spawns 26 irregular 3D wax shards distributed directly across the sweet potato's
- * real outer surface, bursting outward from the final impact point!
+ * Spawns 26 thin irregular amber sugar-glass shards directly along the real sweet potato shell,
+ * bursting with controlled indoor-bag energy so shards stay realistically inside the plastic pouch!
  */
 export function spawnShatterShards(
   impactPoint: THREE.Vector3,
@@ -286,39 +350,41 @@ export function spawnShatterShards(
   const count = 26;
   const shards: CrispyShardData[] = [];
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const ptScratch = new THREE.Vector3();
 
   for (let i = 0; i < count; i++) {
-    const yNorm = 1 - (i / (count - 1)) * 1.72;
+    const yNorm = 1 - (i / (count - 1)) * 1.65;
     const radiusAtY = Math.sqrt(Math.max(0.02, 1 - yNorm * yNorm));
     const theta = goldenAngle * i + (Math.random() - 0.5) * 0.45;
     const ux = Math.cos(theta) * radiusAtY;
     const uz = Math.sin(theta) * radiusAtY;
-    const uy = Math.max(-0.55, yNorm);
+    const uy = Math.max(-0.45, yNorm);
 
-    const p = evaluateSweetPotatoPoint(ux, uy, uz, 1.07);
+    const p = evaluateRealisticSweetPotato(ux, uy, uz, ptScratch, 1.05).clone();
+    // Match resting Y offset of createRealisticSweetPotatoGeometry (bottom at ~0.025)
     p.y += coreCenterY;
-    p.y = Math.max(plateTopY + 0.08, p.y);
+    p.y = Math.max(plateTopY + 0.06, p.y);
 
-    // Directional outward shatter away from the exact finger impact site!
-    const fromCenter = new THREE.Vector3(p.x, p.y - coreCenterY, p.z).normalize();
+    // Controlled outward burst so shards tumble & pile cleanly inside the bag
+    const fromCenter = new THREE.Vector3(p.x, Math.max(0.05, p.y - coreCenterY), p.z).normalize();
     const fromImpact = p.clone().sub(impactPoint);
-    const impactDist = Math.max(0.22, fromImpact.length());
+    const impactDist = Math.max(0.28, fromImpact.length());
     fromImpact.normalize();
 
-    const speed = 1.15 + Math.random() * 1.3 + 0.85 / impactDist;
+    const speed = 0.55 + Math.random() * 0.65 + 0.35 / impactDist;
     const velocity = fromCenter
       .multiplyScalar(speed * 0.65)
-      .addScaledVector(fromImpact, speed * 0.6);
-    velocity.y = Math.max(0.75, velocity.y + 0.95 + Math.random() * 0.85);
+      .addScaledVector(fromImpact, speed * 0.45);
+    velocity.y = Math.max(0.32, Math.min(1.15, velocity.y + 0.45 + Math.random() * 0.35));
 
-    // Realistic varied shard sizes: big curved shell plates, medium chunks, and small splinters!
+    // Realistic varied delicate fractured sugar-glass sizes: medium plates, chips, and fine glass splinters
     const sizeRoll = Math.random();
     const variedScale =
-      sizeRoll < 0.28
-        ? 1.08 + Math.random() * 0.34 // Large curved shell plate
+      sizeRoll < 0.24
+        ? 0.64 + Math.random() * 0.22
         : sizeRoll < 0.72
-          ? 0.66 + Math.random() * 0.34 // Medium irregular fragment
-          : 0.38 + Math.random() * 0.24; // Small crisp splinter
+          ? 0.4 + Math.random() * 0.22
+          : 0.24 + Math.random() * 0.16;
 
     shards.push({
       id: nextShardId++,
@@ -330,13 +396,13 @@ export function spawnShatterShards(
         Math.random() * Math.PI * 2,
       ),
       angularVelocity: new THREE.Vector3(
-        (Math.random() - 0.5) * 11,
-        (Math.random() - 0.5) * 11,
-        (Math.random() - 0.5) * 11,
+        (Math.random() - 0.5) * 9,
+        (Math.random() - 0.5) * 9,
+        (Math.random() - 0.5) * 9,
       ),
       scale: variedScale,
-      tier: variedScale < 0.55 ? 1 : 0,
-      variant: i % 6,
+      tier: variedScale < 0.5 ? 1 : 0,
+      variant: i % 8,
       color: SHARD_COLORS[i % SHARD_COLORS.length],
       settled: false,
       bounceCount: 0,
@@ -351,31 +417,31 @@ export function spawnShatterShards(
  * BEFORE full shatter so the crust visibly sheds real pieces as cracks spread!
  */
 export function spawnEarlyChippedFlakes(
-  impactWorld: THREE.Vector3,
-  normalWorld: THREE.Vector3,
+  impactLocal: THREE.Vector3,
+  normalLocal: THREE.Vector3,
 ): CrispyShardData[] {
   const count = 2 + Math.floor(Math.random() * 2);
   const flakes: CrispyShardData[] = [];
   for (let i = 0; i < count; i++) {
     const tangent = new THREE.Vector3(
-      (Math.random() - 0.5) * 1.4,
-      0.55 + Math.random() * 0.65,
-      (Math.random() - 0.5) * 1.4,
+      (Math.random() - 0.5) * 0.85,
+      0.32 + Math.random() * 0.4,
+      (Math.random() - 0.5) * 0.85,
     );
-    const vel = normalWorld.clone().multiplyScalar(0.85 + Math.random() * 0.6).add(tangent);
+    const vel = normalLocal.clone().multiplyScalar(0.45 + Math.random() * 0.35).add(tangent);
     flakes.push({
       id: nextShardId++,
-      position: impactWorld.clone().addScaledVector(normalWorld, 0.05),
+      position: impactLocal.clone().addScaledVector(normalLocal, 0.03),
       velocity: vel,
       rotation: new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
       angularVelocity: new THREE.Vector3(
-        (Math.random() - 0.5) * 13,
-        (Math.random() - 0.5) * 13,
-        (Math.random() - 0.5) * 13,
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 10,
       ),
-      scale: 0.48 + Math.random() * 0.36,
+      scale: 0.3 + Math.random() * 0.24,
       tier: 1,
-      variant: Math.floor(Math.random() * 6),
+      variant: Math.floor(Math.random() * 8),
       color: SHARD_COLORS[Math.floor(Math.random() * SHARD_COLORS.length)],
       settled: false,
       bounceCount: 0,
@@ -450,7 +516,7 @@ export function splitShardIntoCrumbs(shard: CrispyShardData): {
       ),
       scale: shard.scale * (0.56 + Math.random() * 0.14),
       tier: nextTier,
-      variant: (shard.variant + i + 1) % 6,
+      variant: (shard.variant + i + 1) % 8,
       color: SHARD_COLORS[(shard.id + i) % SHARD_COLORS.length],
       settled: false,
       bounceCount: 0,
