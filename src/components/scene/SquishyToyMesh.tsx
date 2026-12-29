@@ -15,7 +15,8 @@ import {
   SurpriseParticleSystem,
 } from './TactileSurprises';
 import { SecretReveals } from './SecretReveals';
-import type { PouchTouchBridge } from './PlasticPouchMesh';
+import type { PouchTouchBridge } from './PlasticBagMesh';
+import type { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
 
 interface SquishyToyMeshProps {
@@ -23,6 +24,7 @@ interface SquishyToyMeshProps {
   physics: ToyPhysicsParams;
   bagged?: boolean;
   pouchBridgeRef?: React.MutableRefObject<PouchTouchBridge>;
+  surfaceFieldRef?: React.MutableRefObject<SweetPotatoSurfaceField>;
   /** True when crispy shell is still covering the inner core */
   coveredByCrust?: boolean;
   /** External impulse counter triggered when crispy shell shatters */
@@ -35,6 +37,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   physics,
   bagged = false,
   pouchBridgeRef,
+  surfaceFieldRef,
   coveredByCrust = false,
   shatterPopCount = 0,
   onToyDragStateChange,
@@ -137,6 +140,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       textures.map?.dispose();
       textures.normalMap.dispose();
       textures.roughnessMap.dispose();
+      textures.aoMap?.dispose();
     };
   }, [geometry, textures]);
 
@@ -414,6 +418,11 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   // Scale inner core subtly smaller (0.93x) while covered by the crispy shell so it NEVER clips through!
   const targetScale = coveredByCrust ? 0.93 : 1.0;
+  const fieldSyncedFramesRef = useRef(0);
+
+  useEffect(() => {
+    fieldSyncedFramesRef.current = 0;
+  }, [toyId, resetSignal, bagged]);
 
   useFrame((_, rawDelta) => {
     const rawDt = Math.min(rawDelta, 0.05);
@@ -540,6 +549,17 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     const activeEnergy = deformer.step(dt, physics, isHoldingRef.current);
 
+    // Sync LIVE deformed sweet-potato surface into SweetPotatoSurfaceField so PlasticBagMesh
+    // drapes tightly over every bump, indentation & bulge in real time with ZERO clipping!
+    if (
+      bagged &&
+      surfaceFieldRef &&
+      (isHoldingRef.current || activeEnergy > 0.002 || fieldSyncedFramesRef.current < 4)
+    ) {
+      surfaceFieldRef.current.updateFromMesh(mesh);
+      fieldSyncedFramesRef.current++;
+    }
+
     if (!isHoldingRef.current && activeEnergy < 0.02) {
       idleClockRef.current += dt;
       const breath = Math.sin(idleClockRef.current * 1.85) * 0.011;
@@ -575,17 +595,18 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const materialProps = useMemo(() => {
     if (toyId === 'roasted-sweet-potato') {
-      // Real photograph texture projected onto 3D sweet potato + photo-derived normal & roughness maps!
+      // V2.0 Natural Matte Roasted Sweet Potato PBR (BaseColor + Normal + Roughness + AO, ZERO plastic clearcoat!)
       return {
         vertexColors: true,
         map: textures.map,
         normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(1.25, 1.25),
+        normalScale: new THREE.Vector2(1.35, 1.35),
         roughness: 1.0,
         roughnessMap: textures.roughnessMap,
+        aoMap: textures.aoMap,
+        aoMapIntensity: 0.78,
         metalness: 0.0,
-        clearcoat: 0.16,
-        clearcoatRoughness: 0.36,
+        clearcoat: 0.0,
       };
     }
 

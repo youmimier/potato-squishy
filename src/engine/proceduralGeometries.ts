@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { createPhotoCrispyCoreTextures } from './photoSweetPotatoTexture';
 import {
-  createPhotoCrispyCoreTextures,
-  createPhotoRoastedSweetPotatoTextures,
-} from './photoSweetPotatoTexture';
+  createRealisticSweetPotatoGeometry,
+  createRealisticSweetPotatoPBRMaps,
+} from './sweetPotatoModel';
 import type { ToyId } from '../types/toy';
 
 function hash2(x: number, y: number): number {
@@ -140,7 +141,8 @@ export function evaluateSweetPotatoPoint(
 
 export function createToyGeometry(toyId: ToyId): THREE.BufferGeometry {
   if (toyId === 'roasted-sweet-potato') {
-    return buildSweetPotatoMesh(false);
+    // V2.0 Irregular Asymmetric Botanical Sweet Potato with hidden bottom UV seam + uv1 for AO!
+    return createRealisticSweetPotatoGeometry();
   }
   if (toyId === 'crispy-sweet-potato') {
     return buildSweetPotatoMesh(true);
@@ -397,15 +399,15 @@ export interface PhotorealTextureSet {
   map: THREE.CanvasTexture | null;
   normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  aoMap?: THREE.CanvasTexture;
 }
 
 export function createMicroSurfaceTextures(toyId: ToyId): PhotorealTextureSet {
   if (toyId === 'roasted-sweet-potato') {
-    // Use the ACTUAL real studio photograph provided by the user!
-    return createPhotoRoastedSweetPotatoTextures();
+    // V2.0 Seamless 3D-Object-Space Multi-Layer PBR Suite (BaseColor + Normal + Roughness + AO)
+    return createRealisticSweetPotatoPBRMaps();
   }
   if (toyId === 'crispy-sweet-potato') {
-    // Use the ACTUAL real crispy sweet potato photograph for the moist golden-orange core!
     return createPhotoCrispyCoreTextures();
   }
   if (toyId === 'purple-yam-cream') {

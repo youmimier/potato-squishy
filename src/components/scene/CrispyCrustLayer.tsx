@@ -15,7 +15,7 @@ import {
 } from '../../engine/crustFractureSystem';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
-import type { PouchTouchBridge } from './PlasticPouchMesh';
+import type { PouchTouchBridge } from './PlasticBagMesh';
 import type { ToyPhysicsParams } from '../../types/toy';
 
 interface CrispyCrustLayerProps {

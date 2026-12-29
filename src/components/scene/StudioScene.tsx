@@ -5,53 +5,39 @@ import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { SquishyToyMesh } from './SquishyToyMesh';
 import { CrispyCrustLayer } from './CrispyCrustLayer';
-import { PlasticPouchMesh, createPouchTouchBridge } from './PlasticPouchMesh';
+import { PlasticBagMesh, createPouchTouchBridge } from './PlasticBagMesh';
+import { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
 
 /**
- * Generates a realistic warm beige woven linen table-mat texture (matching the exact linen cloth
- * under the square plastic pouch in the user's reference photo!) + dark stoneware ceramic glaze.
+ * Subtle warm cream studio paper/linen tabletop texture (NO harsh graph-paper grid!).
  */
 function createTabletopTextures() {
-  // 1. Warm Beige Woven Linen Cloth (512x512 seamless cross-hatch fabric weave)
-  const lSize = 512;
-  const linenCanvas = document.createElement('canvas');
-  linenCanvas.width = lSize;
-  linenCanvas.height = lSize;
-  const lCtx = linenCanvas.getContext('2d')!;
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
 
-  lCtx.fillStyle = '#D9C3A8';
-  lCtx.fillRect(0, 0, lSize, lSize);
+  ctx.fillStyle = '#F3EBE0';
+  ctx.fillRect(0, 0, size, size);
 
-  const threadStep = 8;
-  // Warp & weft woven linen threads
-  for (let y = 0; y < lSize; y += threadStep) {
-    const shade = (y / threadStep) % 2 === 0 ? 'rgba(182, 148, 114, 0.24)' : 'rgba(238, 222, 202, 0.24)';
-    lCtx.fillStyle = shade;
-    lCtx.fillRect(0, y, lSize, threadStep * 0.55);
-  }
-  for (let x = 0; x < lSize; x += threadStep) {
-    const shade = (x / threadStep) % 2 === 0 ? 'rgba(176, 142, 108, 0.22)' : 'rgba(242, 228, 208, 0.2)';
-    lCtx.fillStyle = shade;
-    lCtx.fillRect(x, 0, threadStep * 0.55, lSize);
-  }
-  // Subtle natural slub texture
-  for (let i = 0; i < 2400; i++) {
-    const x = Math.random() * lSize;
-    const y = Math.random() * lSize;
-    lCtx.fillStyle = Math.random() > 0.5 ? 'rgba(148,116,84,0.12)' : 'rgba(248,236,220,0.12)';
-    lCtx.fillRect(x, y, 2, 2);
+  // Ultra-fine matte paper/cotton studio sweep micro-grain (invisible as grid, adds warmth & tactile depth)
+  for (let i = 0; i < 6000; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const shade = Math.random() > 0.5 ? 'rgba(255,252,246,0.28)' : 'rgba(196,176,154,0.14)';
+    ctx.fillStyle = shade;
+    ctx.fillRect(x, y, 2, 2);
   }
 
-  const linenMap = new THREE.CanvasTexture(linenCanvas);
-  linenMap.colorSpace = THREE.SRGBColorSpace;
-  linenMap.wrapS = THREE.RepeatWrapping;
-  linenMap.wrapT = THREE.RepeatWrapping;
-  linenMap.repeat.set(7, 7);
-  linenMap.anisotropy = 8;
+  const studioSurfaceMap = new THREE.CanvasTexture(canvas);
+  studioSurfaceMap.colorSpace = THREE.SRGBColorSpace;
+  studioSurfaceMap.wrapS = THREE.RepeatWrapping;
+  studioSurfaceMap.wrapT = THREE.RepeatWrapping;
+  studioSurfaceMap.repeat.set(4, 4);
 
-  // 2. Dark matte stoneware ceramic glaze (for Mont Blanc & Peach Jelly)
   const cSize = 256;
   const cerCanvas = document.createElement('canvas');
   cerCanvas.width = cSize;
@@ -69,15 +55,11 @@ function createTabletopTextures() {
   const ceramicMap = new THREE.CanvasTexture(cerCanvas);
   ceramicMap.colorSpace = THREE.SRGBColorSpace;
 
-  return { linenMap, ceramicMap };
+  return { studioSurfaceMap, ceramicMap };
 }
 
-/**
- * Clean real-world tabletop matching the reference photo's warm beige woven linen cloth,
- * plus an optional stoneware dessert dish when viewing unbagged desserts.
- */
-const WovenLinenTableStage: React.FC<{ showDessertPlate: boolean }> = ({ showDessertPlate }) => {
-  const { plateGeo, linenMap, ceramicMap } = useMemo(() => {
+const StudioTabletopStage: React.FC<{ showDessertPlate: boolean }> = ({ showDessertPlate }) => {
+  const { plateGeo, studioSurfaceMap, ceramicMap } = useMemo(() => {
     const pts = [
       new THREE.Vector2(0.0, -0.09),
       new THREE.Vector2(1.55, -0.09),
@@ -98,10 +80,10 @@ const WovenLinenTableStage: React.FC<{ showDessertPlate: boolean }> = ({ showDes
   useEffect(() => {
     return () => {
       plateGeo.dispose();
-      linenMap.dispose();
+      studioSurfaceMap.dispose();
       ceramicMap.dispose();
     };
-  }, [plateGeo, linenMap, ceramicMap]);
+  }, [plateGeo, studioSurfaceMap, ceramicMap]);
 
   return (
     <group position={[0, -0.002, 0]}>
@@ -111,14 +93,14 @@ const WovenLinenTableStage: React.FC<{ showDessertPlate: boolean }> = ({ showDes
         </mesh>
       )}
 
-      {/* Warm beige woven linen cloth mat (1:1 match to reference photo!) */}
+      {/* Clean matte warm cream food-photography tabletop */}
       <mesh
         receiveShadow
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, showDessertPlate ? -0.092 : -0.002, 0]}
       >
-        <circleGeometry args={[12, 64]} />
-        <meshStandardMaterial map={linenMap} roughness={0.92} metalness={0.0} />
+        <circleGeometry args={[14, 64]} />
+        <meshStandardMaterial map={studioSurfaceMap} roughness={0.96} metalness={0.0} />
       </mesh>
     </group>
   );
@@ -138,7 +120,10 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
   const toyDef = TOY_MAP[currentToyId];
   const stageGroupRef = useRef<THREE.Group>(null);
   const controlsRef = useRef<OrbitControlsImpl>(null);
+
+  // Shared real-time communication channels between SweetPotatoMesh and PlasticBagMesh
   const pouchBridgeRef = useRef(createPouchTouchBridge());
+  const surfaceFieldRef = useRef(new SweetPotatoSurfaceField());
 
   const shakeAmountRef = useRef(0);
   const [shatterPopCount, setShatterPopCount] = useState(0);
@@ -173,20 +158,20 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
   const showDessertPlate = !isSweetPotato;
   const isCoveredByCrust = toyDef.hasCrispyShell && crustPhase !== 'shattered';
 
-  // Align the roasted/crispy sweet potato diagonally (~33°) inside the square pouch, matching the photo 1:1!
-  const potatoRotY = isSweetPotato ? 0.58 : 0;
+  // Gentle natural diagonal rest angle inside the square pouch
+  const potatoRotY = isSweetPotato ? 0.52 : 0;
 
   return (
     <>
-      {/* Bright, Clean Natural Daylight Tabletop Photography Lighting (crisp white glints on clear plastic pouch!) */}
-      <ambientLight intensity={0.62} color="#FFFBF5" />
-      <hemisphereLight args={['#FFFFFF', '#D5BFA5', 0.58]} />
+      {/* Soft Natural Food-Photography Studio Lighting (raking key for skin micro-relief + slim elongated reflections for clear film!) */}
+      <ambientLight intensity={0.46} color="#FFFBF4" />
+      <hemisphereLight args={['#FFFDF8', '#CEB9A2', 0.48]} />
 
-      {/* Main soft window daylight from upper-left-front */}
+      {/* Main soft side-window daylight key */}
       <directionalLight
-        position={[-3.2, 5.4, 3.8]}
+        position={[-3.6, 4.8, 3.4]}
         intensity={1.75}
-        color="#FFF9F2"
+        color="#FFF8EE"
         castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-camera-near={1}
@@ -198,44 +183,47 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         shadow-bias={-0.0003}
       />
 
-      {/* Soft warm fill from right */}
-      <directionalLight position={[4.0, 3.6, 2.2]} intensity={0.75} color="#FFF2E4" />
+      {/* Subtle warm bounce fill from opposite side */}
+      <directionalLight position={[4.2, 3.2, 2.0]} intensity={0.62} color="#F7EBDD" />
 
-      {/* Crisp rear-top rim strip light to make clear OPP plastic creases shine dynamically on orbit! */}
-      <directionalLight position={[0.5, 4.5, -4.2]} intensity={0.95} color="#FFFFFF" />
+      {/* Slender rear-top studio strip light to produce soft elongated film highlights on wrinkles */}
+      <directionalLight position={[0.4, 3.8, -4.4]} intensity={0.95} color="#FFFDF9" />
 
-      {/* High-Contrast Bright Window Softbox Reflections (essential for unmistakable transparent plastic pouch look!) */}
+      {/* Slender Strip-Softbox Studio Environment (produces realistic slender irregular film glints, NOT blinding white squares!) */}
       <Environment resolution={256} frames={1}>
+        {/* Narrow vertical window strip left-front */}
         <Lightformer
           form="rect"
-          intensity={3.2}
+          intensity={2.8}
           color="#FFFFFF"
-          position={[-3.8, 4.8, 3.2]}
-          rotation={[Math.PI / 3.2, Math.PI / 4.5, 0]}
-          scale={[4.5, 6.2, 1]}
+          position={[-4.6, 3.8, 3.0]}
+          rotation={[0, Math.PI / 3.2, 0]}
+          scale={[1.4, 5.8, 1]}
         />
+        {/* Slender overhead hair/rim strip */}
         <Lightformer
           form="rect"
-          intensity={2.6}
-          color="#FFFDF8"
-          position={[4.2, 5.2, -2.5]}
-          rotation={[Math.PI / 3.0, -Math.PI / 3.0, 0]}
-          scale={[5.0, 4.5, 1]}
+          intensity={2.2}
+          color="#FFFDF7"
+          position={[0.5, 5.8, -2.6]}
+          rotation={[Math.PI / 2.4, 0, 0.25]}
+          scale={[6.2, 1.1, 1]}
         />
+        {/* Warm soft side bounce card right */}
         <Lightformer
           form="rect"
-          intensity={1.8}
-          color="#FFF8EE"
-          position={[0, 6.5, 0.5]}
-          rotation={[Math.PI / 2, 0, 0]}
-          scale={[7.5, 7.5, 1]}
+          intensity={1.1}
+          color="#FBF2E6"
+          position={[5.2, 2.6, 1.8]}
+          rotation={[0, -Math.PI / 2.6, 0]}
+          scale={[3.2, 3.8, 1]}
         />
       </Environment>
 
       <group ref={stageGroupRef}>
-        <WovenLinenTableStage showDessertPlate={showDessertPlate} />
+        <StudioTabletopStage showDessertPlate={showDessertPlate} />
 
-        {/* Sweet Potato / Inner Core rotated diagonally inside the square pouch just like the photo! */}
+        {/* Sweet Potato / Core */}
         <group rotation={[0, potatoRotY, 0]}>
           <SquishyToyMesh
             key={currentToyId}
@@ -243,6 +231,7 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
             physics={physics}
             bagged={showPouch}
             pouchBridgeRef={pouchBridgeRef}
+            surfaceFieldRef={surfaceFieldRef}
             coveredByCrust={isCoveredByCrust}
             shatterPopCount={shatterPopCount}
             onToyDragStateChange={onInteractingChange}
@@ -260,16 +249,22 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
           )}
         </group>
 
-        {/* Independent 3D Soft Square Clear Heat-Sealed Plastic Pouch (separate physics + delayed drag follow!) */}
-        <PlasticPouchMesh visible={showPouch} bridgeRef={pouchBridgeRef} />
+        {/* Independent 3D Soft Thin-Film Plastic Bag draped live over the sweet potato's deformed surface! */}
+        <PlasticBagMesh
+          visible={showPouch}
+          bridgeRef={pouchBridgeRef}
+          surfaceFieldRef={surfaceFieldRef}
+        />
 
         <ContactShadows
+          key={currentToyId}
+          frames={2}
           position={[0, 0.004, 0]}
-          opacity={0.34}
+          opacity={0.44}
           scale={5.4}
-          blur={1.85}
-          far={2.4}
-          color="#5C4430"
+          blur={1.65}
+          far={2.2}
+          color="#4A3424"
           resolution={256}
         />
       </group>
@@ -281,11 +276,11 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         enablePan={false}
         enableDamping
         dampingFactor={0.075}
-        target={[0, 0.42, 0]}
-        minDistance={2.6}
+        target={[0, 0.36, 0]}
+        minDistance={2.5}
         maxDistance={6.6}
-        minPolarAngle={0.18}
-        maxPolarAngle={Math.PI / 2 - 0.1}
+        minPolarAngle={0.22}
+        maxPolarAngle={Math.PI / 2 - 0.08}
       />
     </>
   );
@@ -308,17 +303,17 @@ export const StudioScene: React.FC = () => {
     <div
       className="studio-canvas-wrap"
       style={{
-        background: `radial-gradient(circle at 50% 35%, ${toyDef.palette.studioBgTop} 0%, ${toyDef.palette.studioBgBottom} 100%)`,
+        background: `radial-gradient(circle at 50% 38%, ${toyDef.palette.studioBgTop} 0%, ${toyDef.palette.studioBgBottom} 100%)`,
       }}
     >
       <Canvas
         shadows="percentage"
         dpr={[1, 2]}
-        camera={{ position: [0.06, 2.75, 2.95], fov: 32, near: 0.1, far: 40 }}
+        camera={{ position: [0.14, 2.22, 3.28], fov: 32, near: 0.1, far: 40 }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.04,
+          toneMappingExposure: 1.0,
           powerPreference: 'high-performance',
         }}
       >
