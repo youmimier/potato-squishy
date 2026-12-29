@@ -3,6 +3,7 @@ import {
   Orbit,
   Package,
   PackageOpen,
+  Palette,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
@@ -16,12 +17,14 @@ export const BottomDock: React.FC = () => {
   const currentToyId = useGameStore((s) => s.currentToyId);
   const interactionMode = useGameStore((s) => s.interactionMode);
   const feelPanelOpen = useGameStore((s) => s.feelPanelOpen);
+  const variantPanelOpen = useGameStore((s) => s.variantPanelOpen);
   const crustPhase = useGameStore((s) => s.crustPhase);
   const bagged = useGameStore((s) => s.bagged);
 
   const selectToy = useGameStore((s) => s.selectToy);
   const setInteractionMode = useGameStore((s) => s.setInteractionMode);
   const setFeelPanelOpen = useGameStore((s) => s.setFeelPanelOpen);
+  const setVariantPanelOpen = useGameStore((s) => s.setVariantPanelOpen);
   const triggerRestore = useGameStore((s) => s.triggerRestore);
   const setCabinetOpen = useGameStore((s) => s.setCabinetOpen);
   const toggleBagged = useGameStore((s) => s.toggleBagged);
@@ -96,7 +99,17 @@ export const BottomDock: React.FC = () => {
           onClick={handleRestore}
         >
           <RotateCcw size={15} strokeWidth={1.9} className={restorePulse ? 'spin-once' : ''} />
-          <span>{isCrustBroken ? '重新裹壳' : '复原'}</span>
+          <span>{isCrustBroken ? '重新裹壳' : '重捏'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`dock-action-btn ${variantPanelOpen ? 'is-active' : ''}`}
+          onClick={() => setVariantPanelOpen(!variantPanelOpen)}
+          title="切换口味变体"
+        >
+          <Palette size={15} strokeWidth={1.9} />
+          <span>口味</span>
         </button>
 
         <button

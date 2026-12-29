@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ToyPhysicsParams } from '../types/toy';
+import type { MaterialPreset } from '../data/materialPresets';
 
 /**
  * True local 3D soft-body mesh deformer with unmistakable per-material feel:
@@ -181,12 +182,14 @@ export class SoftBodyDeformer {
     localNormal: THREE.Vector3,
     strength: number,
     params: ToyPhysicsParams,
+    preset?: MaterialPreset,
   ): number {
     this.isSleeping = false;
     const radius = this.approxRadius * (0.44 + params.softness * 0.24);
     const invTwoSigmaSq = 1 / (2 * radius * radius * 0.34);
     const bulgeOuter = radius * 2.05;
-    const compliance = (0.65 + params.softness * 1.05) * (1.28 - params.resistance * 0.62);
+    const depthMult = preset?.deformationParameters.indentDepthScale ?? 1.0;
+    const compliance = (0.65 + params.softness * 1.05) * (1.28 - params.resistance * 0.62) * depthMult;
     const impulseMag = strength * compliance;
     const plasticRatio = params.viscosity * (1 - params.elasticity * 0.78) * 0.34;
 
@@ -197,8 +200,9 @@ export class SoftBodyDeformer {
     const ny = localNormal.y;
     const nz = localNormal.z;
 
-    // Coupled whole-body squash & side tilt (makes jelly wobble like real pudding!)
-    const jiggleGain = 0.22 + params.elasticity * 0.95;
+    // Coupled whole-body squash & side tilt (scaled by material preset jiggle/squash!)
+    const squashMult = preset?.deformationParameters.wholeBodySquash ?? 1.0;
+    const jiggleGain = (0.22 + params.elasticity * 0.95) * squashMult;
     this.bodySquashVel -= Math.max(0.15, ny) * strength * 2.6 * jiggleGain;
     this.bodyTiltVelX += (px - this.center.x) * strength * 2.1 * jiggleGain;
     this.bodyTiltVelZ += (pz - this.center.z) * strength * 2.1 * jiggleGain;
@@ -258,9 +262,15 @@ export class SoftBodyDeformer {
     holdTime: number,
     params: ToyPhysicsParams,
     dt: number,
+    preset?: MaterialPreset,
   ): { indentEnergy: number; stretchEnergy: number } {
     this.isSleeping = false;
     const clampedDt = Math.min(dt, 0.05);
+
+    const depthMult = preset?.deformationParameters.indentDepthScale ?? 1.0;
+    const bulgeMult = preset?.deformationParameters.bulgeRatio ?? 0.42;
+    const stretchPresetMult = preset?.stretchParameters.stretchability ?? 1.0;
+    const stickyTether = preset?.stretchParameters.stickyTether ?? 0.15;
 
     const softnessFactor = 0.52 + params.softness * 1.05;
     const resistFactor = 1.24 - params.resistance * 0.62;
@@ -274,13 +284,14 @@ export class SoftBodyDeformer {
     const mediumPhase = THREE.MathUtils.smoothstep(holdTime, 0.14, 0.52);
     const heavyPhase = THREE.MathUtils.smoothstep(holdTime, 0.48, 1.15);
     const holdCurve = 0.22 + lightPhase * 0.24 + mediumPhase * 0.32 + heavyPhase * 0.22;
-    const rawMaxIndent = this.minHalfExtent * (0.34 + params.softness * 0.17) * resistFactor;
+    const rawMaxIndent = this.minHalfExtent * (0.34 + params.softness * 0.17) * resistFactor * depthMult;
     const maxIndent =
       this.maxAllowedIndent !== null ? Math.min(rawMaxIndent, this.maxAllowedIndent) : rawMaxIndent;
     const targetIndent = maxIndent * holdCurve;
 
     // Whole-body plush compression under sustained downward finger weight
-    const targetSquash = -Math.max(0, localNormal.y) * (0.07 + params.softness * 0.09) * holdCurve;
+    const squashMult = preset?.deformationParameters.wholeBodySquash ?? 1.0;
+    const targetSquash = -Math.max(0, localNormal.y) * (0.07 + params.softness * 0.09) * holdCurve * squashMult;
     this.bodySquash += (targetSquash - this.bodySquash) * Math.min(1, clampedDt * 9);
     this.bodyTiltX += ((localPoint.x - this.center.x) * 0.07 * holdCurve - this.bodyTiltX) * Math.min(1, clampedDt * 7);
     this.bodyTiltZ += ((localPoint.z - this.center.z) * 0.07 * holdCurve - this.bodyTiltZ) * Math.min(1, clampedDt * 7);
@@ -303,10 +314,11 @@ export class SoftBodyDeformer {
     const safeDragY = localDragDelta.y * dragClampRatio;
     const safeDragZ = localDragDelta.z * dragClampRatio;
     const dragLen = Math.min(rawDragLen, 0.16);
-    // Low-resistance cream stretches dramatically like silky taffy!
+    // Material-driven stretchability (Slime = 2.15x gooey pull, Mochi = 1.48x chewy pull, Foam = 0.74x!)
     const stretchFactor =
-      (0.92 + params.softness * 1.05 + (1 - params.resistance) * 0.48) *
-      (1.2 - params.friction * 0.34);
+      (0.88 + params.softness * 0.95 + (1 - params.resistance) * 0.42) *
+      (1.18 - params.friction * 0.32) *
+      stretchPresetMult;
 
     const rx = px - this.center.x;
     const ry = py - this.center.y;
@@ -360,11 +372,11 @@ export class SoftBodyDeformer {
         indentEnergy += thumbProfile * clampedDt;
       }
 
-      // Rich volume-conservation outer bulge ring
+      // Rich volume-conservation outer bulge ring (modulated by preset bulgeRatio!)
       if (dist > radius * 0.36 && dist < bulgeRadius) {
         const ringT = (dist - radius * 0.36) / (bulgeRadius - radius * 0.36);
         const ringBell = Math.sin(ringT * Math.PI);
-        const bulgeAmt = targetIndent * 0.42 * ringBell * depthScale;
+        const bulgeAmt = targetIndent * bulgeMult * ringBell * depthScale;
 
         const invDist = dist > 1e-4 ? 1 / dist : 0;
         const outX = this.restNorm[i3] * 0.72 + dx * invDist * 0.28;
@@ -387,6 +399,14 @@ export class SoftBodyDeformer {
         this.disp[i3] += sx * 0.92;
         this.disp[i3 + 1] += sy * 0.92;
         this.disp[i3 + 2] += sz * 0.92;
+
+        // Sticky tether cohesion (Slime & Mochi hold stretched taffy ridges that slowly reflow!)
+        if (stickyTether > 0.25) {
+          const tetherPull = stickyTether * 0.58 * stretchW;
+          this.plastic[i3] += sx * tetherPull;
+          this.plastic[i3 + 1] += sy * tetherPull + dragLen * stickyTether * 0.12 * stretchW;
+          this.plastic[i3 + 2] += sz * tetherPull;
+        }
 
         this.vel[i3] += sx * 5.2;
         this.vel[i3 + 1] += sy * 5.2;
@@ -465,7 +485,12 @@ export class SoftBodyDeformer {
     return Math.min(1, totalMag / (this.vertexCount * 0.075));
   }
 
-  public step(dt: number, params: ToyPhysicsParams, isPointerHolding: boolean): number {
+  public step(
+    dt: number,
+    params: ToyPhysicsParams,
+    isPointerHolding: boolean,
+    preset?: MaterialPreset,
+  ): number {
     if (this.isSleeping) {
       this.currentCompression *= 0.85;
       this.currentStretch *= 0.85;
@@ -477,21 +502,24 @@ export class SoftBodyDeformer {
     const subSteps = 2;
     const h = totalDt / subSteps;
 
-    // Sharp material contrast:
-    // - Jelly (elasticity ~0.98, viscosity ~0.08): high stiffness + ultra-low damping -> 4-5 lively jiggle cycles!
-    // - Roasted Sweet Potato (elasticity ~0.22, recovery ~0.18, viscosity ~0.92): slow velvety memory-foam puff-up!
+    const dampingMult = preset?.recoveryParameters.dampingBoost ?? 1.0;
+    const jiggleCycles = preset?.recoveryParameters.jiggleCycles ?? 1.0;
+    const reflowMult = preset?.stretchParameters.reflowRate ?? 1.0;
+    const stretchCeiling = preset ? Math.max(1.0, Math.min(1.55, preset.stretchParameters.stretchability * 0.72)) : 1.0;
+
+    // Sharp material contrast driven by MaterialPreset + physics sliders:
     const stiffness = 14 + params.elasticity * 148 + params.recovery * 42;
-    const damping = 1.65 + (1 - params.elasticity) * 12.8 + params.viscosity * 6.2;
-    const plasticDecayRate = 0.28 + Math.pow(params.recovery, 1.35) * 4.8 + params.elasticity * 3.0;
+    const damping = (1.65 + (1 - params.elasticity) * 12.8 + params.viscosity * 6.2) * dampingMult;
+    const plasticDecayRate = (0.28 + Math.pow(params.recovery, 1.35) * 4.8 + params.elasticity * 3.0) * reflowMult;
     const coupling = 0.16 + params.softness * 0.16;
-    const baseMaxDisp = this.minHalfExtent * (0.46 + params.softness * 0.16);
+    const baseMaxDisp = this.minHalfExtent * (0.46 + params.softness * 0.16) * stretchCeiling;
     const maxDisp =
       this.maxAllowedIndent !== null ? Math.min(baseMaxDisp, this.maxAllowedIndent * 1.15) : baseMaxDisp;
     const maxDispSq = maxDisp * maxDisp;
 
     // Whole-body jelly/plush harmonic oscillator
     const bodyK = 22 + params.elasticity * 120;
-    const bodyDamp = 1.9 + (1 - params.elasticity) * 9.5 + params.viscosity * 4.0;
+    const bodyDamp = (1.9 + (1 - params.elasticity) * 9.5 + params.viscosity * 4.0) / Math.max(0.5, jiggleCycles);
 
     let totalKinetic = 0;
 

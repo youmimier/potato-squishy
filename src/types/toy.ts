@@ -4,9 +4,22 @@ export type ToyId =
   | 'purple-yam-cream'
   | 'peach-jelly';
 
-export type MaterialKind = 'soft-dough' | 'crispy-wax' | 'cream' | 'jelly';
+export type MaterialKind =
+  | 'soft-dough'
+  | 'crispy-wax'
+  | 'cream'
+  | 'jelly'
+  | 'slime'
+  | 'mochi';
 
-export type CrustPhase = 'intact' | 'cracking' | 'shattered';
+export type MaterialPresetId =
+  | 'slow-foam'
+  | 'bouncy-jelly'
+  | 'stretchy-slime'
+  | 'mochi-dough'
+  | 'whipped-cream';
+
+export type CrustPhase = 'intact' | 'cracking' | 'lifting' | 'shattered';
 
 export interface ToyPhysicsParams {
   /** 柔软度 0..1 */

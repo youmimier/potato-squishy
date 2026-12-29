@@ -5,6 +5,11 @@ import {
   createRealisticSweetPotatoPBRMaps,
 } from './sweetPotatoModel';
 import type { ToyId } from '../types/toy';
+import {
+  applyVariantToColorAttribute,
+  applyVariantToTexture,
+  type ToyVariant,
+} from '../data/variants';
 
 function hash2(x: number, y: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -139,18 +144,23 @@ export function evaluateSweetPotatoPoint(
   return new THREE.Vector3(x, y, z);
 }
 
-export function createToyGeometry(toyId: ToyId): THREE.BufferGeometry {
+export function createToyGeometry(toyId: ToyId, variant?: ToyVariant): THREE.BufferGeometry {
+  let geo: THREE.BufferGeometry;
   if (toyId === 'roasted-sweet-potato') {
-    return createRealisticSweetPotatoGeometry(1.0);
-  }
-  if (toyId === 'crispy-sweet-potato') {
+    geo = createRealisticSweetPotatoGeometry(1.0);
+  } else if (toyId === 'crispy-sweet-potato') {
     // Share the natural irregular sweet-potato geometry for the soft core inside the candied sugar shell!
-    return createRealisticSweetPotatoGeometry(0.985);
+    geo = createRealisticSweetPotatoGeometry(0.985);
+  } else if (toyId === 'purple-yam-cream') {
+    geo = buildPurpleYamMontBlancGeometry();
+  } else {
+    geo = buildRealPeachJellyGeometry();
   }
-  if (toyId === 'purple-yam-cream') {
-    return buildPurpleYamMontBlancGeometry();
+
+  if (variant) {
+    applyVariantToColorAttribute(geo, variant);
   }
-  return buildRealPeachJellyGeometry();
+  return geo;
 }
 
 export function createCrispyShellGeometry(): THREE.BufferGeometry {
@@ -353,18 +363,26 @@ export interface PhotorealTextureSet {
   aoMap?: THREE.CanvasTexture;
 }
 
-export function createMicroSurfaceTextures(toyId: ToyId): PhotorealTextureSet {
+export function createMicroSurfaceTextures(
+  toyId: ToyId,
+  variant?: ToyVariant,
+): PhotorealTextureSet {
+  let set: PhotorealTextureSet;
   if (toyId === 'roasted-sweet-potato') {
     // V2.0 Seamless 3D-Object-Space Multi-Layer PBR Suite (BaseColor + Normal + Roughness + AO)
-    return createRealisticSweetPotatoPBRMaps();
+    set = createRealisticSweetPotatoPBRMaps();
+  } else if (toyId === 'crispy-sweet-potato') {
+    set = createRealisticCrispyCorePBRMaps();
+  } else if (toyId === 'purple-yam-cream') {
+    set = buildPurpleYamCreamTextures();
+  } else {
+    set = buildPeachJellyTextures();
   }
-  if (toyId === 'crispy-sweet-potato') {
-    return createRealisticCrispyCorePBRMaps();
+
+  if (variant) {
+    applyVariantToTexture(set.map, variant);
   }
-  if (toyId === 'purple-yam-cream') {
-    return buildPurpleYamCreamTextures();
-  }
-  return buildPeachJellyTextures();
+  return set;
 }
 
 /**

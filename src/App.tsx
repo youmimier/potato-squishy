@@ -5,6 +5,7 @@ import { CrispyStatusPill } from './components/ui/CrispyStatusPill';
 import { SecretHintPill } from './components/ui/SecretHintPill';
 import { SecretCard } from './components/ui/SecretCard';
 import { FeelSlidersPopover } from './components/ui/FeelSlidersPopover';
+import { VariantPopover } from './components/ui/VariantPopover';
 import { BottomDock } from './components/ui/BottomDock';
 import { ToyCabinetModal } from './components/ui/ToyCabinetModal';
 import { OnboardingHint } from './components/ui/OnboardingHint';
@@ -16,6 +17,7 @@ export const App: React.FC = () => {
   const sfxVolume = useGameStore((s) => s.sfxVolume);
   const muted = useGameStore((s) => s.muted);
   const ambienceEnabled = useGameStore((s) => s.ambienceEnabled);
+  const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
   const toastMessage = useGameStore((s) => s.toastMessage);
   const clearToast = useGameStore((s) => s.clearToast);
   const isActivelyPlaying = useGameStore((s) => s.isActivelyPlaying);
@@ -33,6 +35,10 @@ export const App: React.FC = () => {
     asmrAudio.setAmbienceEnabled(ambienceEnabled);
   }, [ambienceEnabled]);
 
+  useEffect(() => {
+    asmrAudio.setHapticsEnabled(hapticsEnabled);
+  }, [hapticsEnabled]);
+
   // Auto-dismiss transient toast notifications
   useEffect(() => {
     if (!toastMessage) return;
@@ -49,6 +55,7 @@ export const App: React.FC = () => {
       <SecretCard />
       <OnboardingHint />
       <FeelSlidersPopover />
+      <VariantPopover />
       <BottomDock />
       <ToyCabinetModal />
       {import.meta.env.DEV && <DevInspectorPanel />}

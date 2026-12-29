@@ -6,9 +6,11 @@ import {
   Volume2,
   VolumeX,
   Music,
+  Vibrate,
 } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { TOYS, TOY_MAP } from '../../data/toys';
+import { DEFAULT_TOY_MATERIAL_PRESET, MATERIAL_PRESET_MAP } from '../../data/materialPresets';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 
 export const TopBar: React.FC = () => {
@@ -17,16 +19,25 @@ export const TopBar: React.FC = () => {
   const muted = useGameStore((s) => s.muted);
   const sfxVolume = useGameStore((s) => s.sfxVolume);
   const ambienceEnabled = useGameStore((s) => s.ambienceEnabled);
+  const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
   const settingsOpen = useGameStore((s) => s.settingsOpen);
 
   const toggleCollect = useGameStore((s) => s.toggleCollect);
   const toggleMuted = useGameStore((s) => s.toggleMuted);
   const setSfxVolume = useGameStore((s) => s.setSfxVolume);
   const toggleAmbience = useGameStore((s) => s.toggleAmbience);
+  const toggleHaptics = useGameStore((s) => s.toggleHaptics);
   const setCabinetOpen = useGameStore((s) => s.setCabinetOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
 
   const toy = TOY_MAP[currentToyId];
+  const activePresetId = useGameStore(
+    (s) => s.materialPresets[s.currentToyId] ?? DEFAULT_TOY_MATERIAL_PRESET[s.currentToyId],
+  );
+  const activeTag =
+    activePresetId !== DEFAULT_TOY_MATERIAL_PRESET[currentToyId]
+      ? `${MATERIAL_PRESET_MAP[activePresetId].name} · ${MATERIAL_PRESET_MAP[activePresetId].shortTag.split('·')[1]?.trim() ?? ''}`
+      : toy.materialLabel;
   const record = collection[currentToyId];
   const collectedCount = TOYS.filter((t) => collection[t.id].collected).length;
 
@@ -55,7 +66,7 @@ export const TopBar: React.FC = () => {
       <div className="toy-header-pill">
         <div className="toy-header-meta">
           <h1 className="toy-header-name">{toy.name}</h1>
-          <span className="toy-header-tag">{toy.materialLabel}</span>
+          <span className="toy-header-tag">{activeTag}</span>
         </div>
         <button
           type="button"
@@ -138,6 +149,18 @@ export const TopBar: React.FC = () => {
                   <span>治愈工坊背景和声</span>
                 </span>
                 <span className="toggle-pill">{ambienceEnabled ? '开启' : '关闭'}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`ambience-toggle ${hapticsEnabled ? 'is-on' : ''}`}
+                onClick={toggleHaptics}
+              >
+                <span className="ambience-toggle-left">
+                  <Vibrate size={15} />
+                  <span>触感震动反馈</span>
+                </span>
+                <span className="toggle-pill">{hapticsEnabled ? '开启' : '关闭'}</span>
               </button>
             </div>
           )}

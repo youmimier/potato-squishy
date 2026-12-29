@@ -1,9 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { TOY_MAP, TOYS } from '../data/toys';
+import {
+  DEFAULT_TOY_MATERIAL_PRESET,
+  MATERIAL_PRESET_MAP,
+  materialPresetToPhysics,
+} from '../data/materialPresets';
 import { SECRET_MAP } from '../data/secrets';
+import { DEFAULT_VARIANT_ID, getVariant } from '../data/variants';
 import type {
   CrustPhase,
+  MaterialPresetId,
   ToyCollectionRecord,
   ToyId,
   ToyPhysicsParams,
@@ -20,6 +27,10 @@ interface GameState {
 
   /** Per-toy custom physics overrides (user can tweak softness/elasticity/recovery) */
   physicsOverrides: Record<ToyId, ToyPhysicsParams>;
+  /** Per-toy active MaterialPreset selection (controls visual + physics + stretch + recovery + audio!) */
+  materialPresets: Record<ToyId, MaterialPresetId>;
+  /** Per-toy 口味变体（同一套手感，换配色/色相） */
+  variantByToy: Record<ToyId, string>;
 
   /** Collection & usage stats */
   collection: Record<ToyId, ToyCollectionRecord>;
@@ -37,6 +48,8 @@ interface GameState {
   sfxVolume: number;
   muted: boolean;
   ambienceEnabled: boolean;
+  /** 触感震动开关（移动端） */
+  hapticsEnabled: boolean;
 
   /** Whether the active toy is packaged inside the unified square clear plastic bag */
   bagged: boolean;
@@ -53,6 +66,7 @@ interface GameState {
   isActivelyPlaying: boolean;
   cabinetOpen: boolean;
   feelPanelOpen: boolean;
+  variantPanelOpen: boolean;
   settingsOpen: boolean;
   toastMessage: string | null;
 
@@ -60,6 +74,8 @@ interface GameState {
   selectToy: (id: ToyId) => void;
   cycleToy: (direction?: 1 | -1) => void;
   setInteractionMode: (mode: InteractionMode) => void;
+  selectMaterialPreset: (presetId: MaterialPresetId) => void;
+  selectVariant: (variantId: string) => void;
   updatePhysicsParam: (key: keyof ToyPhysicsParams, value: number) => void;
   resetCurrentPhysics: () => void;
   toggleCollect: (id?: ToyId) => void;
@@ -80,11 +96,13 @@ interface GameState {
   setSfxVolume: (v: number) => void;
   toggleMuted: () => void;
   toggleAmbience: () => void;
+  toggleHaptics: () => void;
   toggleBagged: () => void;
   setPackagePressed: (pressed: boolean) => void;
 
   setCabinetOpen: (open: boolean) => void;
   setFeelPanelOpen: (open: boolean) => void;
+  setVariantPanelOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   showToast: (msg: string) => void;
   clearToast: () => void;
@@ -134,6 +152,8 @@ export const useGameStore = create<GameState>()(
       currentToyId: 'roasted-sweet-potato',
       interactionMode: 'squish',
       physicsOverrides: createInitialOverrides(),
+      materialPresets: { ...DEFAULT_TOY_MATERIAL_PRESET },
+      variantByToy: { ...DEFAULT_VARIANT_ID },
       collection: createInitialCollection(),
 
       discoveredSecrets: {},
@@ -144,6 +164,7 @@ export const useGameStore = create<GameState>()(
       sfxVolume: 0.82,
       muted: false,
       ambienceEnabled: false,
+      hapticsEnabled: true,
       bagged: true,
       packageState: 'SEALED',
 
@@ -155,6 +176,7 @@ export const useGameStore = create<GameState>()(
       isActivelyPlaying: false,
       cabinetOpen: false,
       feelPanelOpen: false,
+      variantPanelOpen: false,
       settingsOpen: false,
       toastMessage: null,
 
@@ -179,6 +201,36 @@ export const useGameStore = create<GameState>()(
 
       setInteractionMode: (mode) => set({ interactionMode: mode }),
 
+      selectMaterialPreset: (presetId) =>
+        set((state) => {
+          const preset = MATERIAL_PRESET_MAP[presetId];
+          if (!preset) return state;
+          const toyId = state.currentToyId;
+          const currentBrittleness = state.physicsOverrides[toyId].brittleness;
+          return {
+            materialPresets: {
+              ...state.materialPresets,
+              [toyId]: presetId,
+            },
+            physicsOverrides: {
+              ...state.physicsOverrides,
+              [toyId]: materialPresetToPhysics(preset, currentBrittleness),
+            },
+            toastMessage: `已切换材质：${preset.name}（${preset.shortTag}）`,
+          };
+        }),
+
+      selectVariant: (variantId) =>
+        set((state) => {
+          const toyId = state.currentToyId;
+          const variant = getVariant(toyId, variantId);
+          if (state.variantByToy[toyId] === variant.id) return state;
+          return {
+            variantByToy: { ...state.variantByToy, [toyId]: variant.id },
+            toastMessage: `已切换口味：${variant.name}（${variant.tagline}）`,
+          };
+        }),
+
       updatePhysicsParam: (key, value) =>
         set((state) => ({
           physicsOverrides: {
@@ -192,6 +244,10 @@ export const useGameStore = create<GameState>()(
 
       resetCurrentPhysics: () =>
         set((state) => ({
+          materialPresets: {
+            ...state.materialPresets,
+            [state.currentToyId]: DEFAULT_TOY_MATERIAL_PRESET[state.currentToyId],
+          },
           physicsOverrides: {
             ...state.physicsOverrides,
             [state.currentToyId]: { ...TOY_MAP[state.currentToyId].defaultPhysics },
@@ -310,6 +366,11 @@ export const useGameStore = create<GameState>()(
       setSfxVolume: (sfxVolume) => set({ sfxVolume: Math.max(0, Math.min(1, sfxVolume)) }),
       toggleMuted: () => set((state) => ({ muted: !state.muted })),
       toggleAmbience: () => set((state) => ({ ambienceEnabled: !state.ambienceEnabled })),
+      toggleHaptics: () =>
+        set((state) => ({
+          hapticsEnabled: !state.hapticsEnabled,
+          toastMessage: state.hapticsEnabled ? '已关闭触感震动' : '已开启触感震动',
+        })),
       toggleBagged: () =>
         set((state) => {
           const nextBagged = !state.bagged;
@@ -335,25 +396,44 @@ export const useGameStore = create<GameState>()(
         }),
 
       setCabinetOpen: (cabinetOpen) =>
-        set({ cabinetOpen, feelPanelOpen: false, settingsOpen: false }),
+        set({ cabinetOpen, feelPanelOpen: false, variantPanelOpen: false, settingsOpen: false }),
       setFeelPanelOpen: (feelPanelOpen) =>
         set((state) => ({
           feelPanelOpen,
+          variantPanelOpen: false,
           settingsOpen: false,
           cabinetOpen: feelPanelOpen ? false : state.cabinetOpen,
         })),
+      setVariantPanelOpen: (variantPanelOpen) =>
+        set((state) => ({
+          variantPanelOpen,
+          feelPanelOpen: false,
+          settingsOpen: false,
+          cabinetOpen: variantPanelOpen ? false : state.cabinetOpen,
+        })),
       setSettingsOpen: (settingsOpen) =>
-        set({ settingsOpen, feelPanelOpen: false }),
+        set({ settingsOpen, feelPanelOpen: false, variantPanelOpen: false }),
       showToast: (toastMessage) => set({ toastMessage }),
       clearToast: () => set({ toastMessage: null }),
     }),
     {
       name: 'sweet-potato-club-v2',
-      version: 2,
-      migrate: (persistedState) => persistedState as GameState,
+      version: 3,
+      migrate: (persistedState) => {
+        const prev = (persistedState as Partial<GameState>) ?? {};
+        return {
+          ...prev,
+          materialPresets: {
+            ...DEFAULT_TOY_MATERIAL_PRESET,
+            ...(prev.materialPresets ?? {}),
+          },
+        } as GameState;
+      },
       partialize: (state) => ({
         currentToyId: state.currentToyId,
         physicsOverrides: state.physicsOverrides,
+        materialPresets: state.materialPresets,
+        variantByToy: state.variantByToy,
         collection: state.collection,
         discoveredSecrets: state.discoveredSecrets,
         exp: state.exp,
@@ -361,6 +441,7 @@ export const useGameStore = create<GameState>()(
         sfxVolume: state.sfxVolume,
         muted: state.muted,
         ambienceEnabled: state.ambienceEnabled,
+        hapticsEnabled: state.hapticsEnabled,
       }),
     },
   ),

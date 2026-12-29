@@ -8,7 +8,9 @@ export const OnboardingHint: React.FC = () => {
     <div className={`onboarding-hint ${hasInteracted ? 'is-hidden' : ''}`} aria-hidden={hasInteracted}>
       <span>按住深捏</span>
       <i />
-      <span>拖动拉扯</span>
+      <span>拖动揉捏</span>
+      <i />
+      <span>快划剥开 / 切开</span>
       <i />
       <span>空白处旋转</span>
     </div>

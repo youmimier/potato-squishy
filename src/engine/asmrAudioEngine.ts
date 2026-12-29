@@ -31,6 +31,7 @@ class AsmrAudioEngine {
   private volume = 0.82;
   private muted = false;
   private ambienceEnabled = false;
+  private hapticsEnabled = true;
 
   private activeVoices = 0;
   private readonly maxVoices = 14;
@@ -172,6 +173,17 @@ class AsmrAudioEngine {
       if (this.ctx) this.startAmbience();
     } else {
       this.stopAmbience();
+    }
+  }
+
+  public setHapticsEnabled(enabled: boolean): void {
+    this.hapticsEnabled = enabled;
+    if (!enabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(0);
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -405,6 +417,66 @@ class AsmrAudioEngine {
       ping.connect(pGain).connect(this.sfxBus);
       ping.start(now);
       ping.stop(now + 0.07);
+    } else if (material === 'slime') {
+      // Wet glossy viscous slime squelch + tiny sticky bubble pop
+      const dur = 0.24 + f * 0.12;
+      this.trackVoice(dur);
+
+      const noise = this.spawnNoise(ctx, this.pinkBuf, dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 3.8;
+      bp.frequency.setValueAtTime(620 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime((1650 + f * 650) * jitter, now + dur * 0.42);
+      bp.frequency.exponentialRampToValueAtTime(520 * jitter, now + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.24 * f, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(bp).connect(g).connect(this.sfxBus);
+
+      // Wet sticky bubble snap
+      const b1 = ctx.createOscillator();
+      b1.type = 'sine';
+      b1.frequency.setValueAtTime(380 * jitter, now + 0.02);
+      b1.frequency.exponentialRampToValueAtTime(1120 * jitter, now + 0.075);
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.001, now + 0.02);
+      bg.gain.linearRampToValueAtTime(0.11 * f, now + 0.032);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      b1.connect(bg).connect(this.sfxBus);
+      b1.start(now + 0.02);
+      b1.stop(now + 0.09);
+    } else if (material === 'mochi') {
+      // Soft chewy daifuku mochi pat + velvety elastic cushion resonance
+      const dur = 0.2 + f * 0.1;
+      this.trackVoice(dur);
+
+      const noise = this.spawnNoise(ctx, this.brownBuf, dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.9;
+      bp.frequency.setValueAtTime(220 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime((410 + f * 190) * jitter, now + dur * 0.35);
+      bp.frequency.exponentialRampToValueAtTime(160 * jitter, now + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.26 * f, now + 0.022);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(bp).connect(g).connect(this.sfxBus);
+
+      const thump = ctx.createOscillator();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(126 * jitter, now);
+      thump.frequency.exponentialRampToValueAtTime(74 * jitter, now + 0.11);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.19 * f, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      thump.connect(tg).connect(this.sfxBus);
+      thump.start(now);
+      thump.stop(now + 0.13);
     }
   }
 
@@ -422,29 +494,49 @@ class AsmrAudioEngine {
     const dur = 0.14;
     this.trackVoice(dur);
 
-    const buf = material === 'soft-dough' ? this.brownBuf : this.pinkBuf;
+    const buf = material === 'soft-dough' || material === 'mochi' ? this.brownBuf : this.pinkBuf;
     const noise = this.spawnNoise(ctx, buf, dur);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.Q.value = material === 'jelly' ? 3.2 : 2.0;
+    bp.Q.value = material === 'slime' ? 4.2 : material === 'jelly' ? 3.2 : 2.1;
 
     const startFreq =
       material === 'soft-dough'
         ? 220
-        : material === 'cream'
-          ? 640
-          : material === 'jelly'
-            ? 980
-            : 1400;
+        : material === 'mochi'
+          ? 340
+          : material === 'cream'
+            ? 640
+            : material === 'slime'
+              ? 1120
+              : material === 'jelly'
+                ? 980
+                : 1400;
     bp.frequency.setValueAtTime(startFreq * jitter, now);
-    bp.frequency.exponentialRampToValueAtTime(startFreq * (1.28 + s * 0.4) * jitter, now + dur);
+    bp.frequency.exponentialRampToValueAtTime(startFreq * (1.32 + s * 0.45) * jitter, now + dur);
 
     const gain = ctx.createGain();
+    const volBoost = material === 'slime' ? 0.18 : 0.13;
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.13 * s, now + 0.03);
+    gain.gain.linearRampToValueAtTime(volBoost * s, now + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(bp).connect(gain).connect(this.sfxBus);
+
+    // Sticky micro-bubble crackle during slime stretching!
+    if (material === 'slime' && Math.random() < 0.72) {
+      const pop = ctx.createOscillator();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(520 * jitter, now + 0.02);
+      pop.frequency.exponentialRampToValueAtTime(1480 * jitter, now + 0.068);
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0.001, now + 0.02);
+      pg.gain.linearRampToValueAtTime(0.08 * s, now + 0.03);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      pop.connect(pg).connect(this.sfxBus);
+      pop.start(now + 0.02);
+      pop.stop(now + 0.08);
+    }
   }
 
   /**
@@ -741,6 +833,7 @@ class AsmrAudioEngine {
    * Subtle mobile haptic pulse (gracefully no-ops on desktop / unsupported browsers).
    */
   public triggerHaptic(pattern: number | number[]): void {
+    if (!this.hapticsEnabled) return;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(pattern);

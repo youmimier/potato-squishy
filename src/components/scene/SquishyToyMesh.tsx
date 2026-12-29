@@ -10,7 +10,9 @@ import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
 import { TOY_MAP } from '../../data/toys';
+import { DEFAULT_TOY_MATERIAL_PRESET, MATERIAL_PRESET_MAP } from '../../data/materialPresets';
 import { SECRET_MAP, getHiddenSecret, getRegularSecrets } from '../../data/secrets';
+import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
 import {
   SurpriseBurstRequest,
   SurpriseParticleSystem,
@@ -59,12 +61,22 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
   const discoverSecret = useGameStore((s) => s.discoverSecret);
   const crustPhase = useGameStore((s) => s.crustPhase);
+  const materialPresetId = useGameStore(
+    (s) => s.materialPresets[toyId] ?? DEFAULT_TOY_MATERIAL_PRESET[toyId],
+  );
+  const variantId = useGameStore((s) => s.variantByToy[toyId] ?? DEFAULT_VARIANT_ID[toyId]);
   const deformInspect = useDebugStore((s) => (import.meta.env.DEV ? s.deformInspect : false));
 
   const toyDef = TOY_MAP[toyId];
+  const variant = getVariant(toyId, variantId);
+  const activePreset = MATERIAL_PRESET_MAP[materialPresetId];
+  const isCustomPreset = materialPresetId !== DEFAULT_TOY_MATERIAL_PRESET[toyId];
+  const slimeStrandRef = useRef<THREE.Mesh>(null);
+  const slimeAnchorPosRef = useRef(new THREE.Vector3());
+  const slimePullTipRef = useRef(new THREE.Vector3());
 
-  const geometry = useMemo(() => createToyGeometry(toyId), [toyId]);
-  const textures = useMemo(() => createMicroSurfaceTextures(toyId), [toyId]);
+  const geometry = useMemo(() => createToyGeometry(toyId, variant), [toyId, variant]);
+  const textures = useMemo(() => createMicroSurfaceTextures(toyId, variant), [toyId, variant]);
   const deformer = useMemo(() => new SoftBodyDeformer(geometry, 0.016), [geometry]);
 
   const burstQueueRef = useRef<SurpriseBurstRequest[]>([]);
@@ -286,8 +298,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       }
 
       const releaseEnergy = deformer.applyReleaseBounce(physics);
-      const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
-      asmrAudio.playRelease(soundMat, Math.max(0.24, releaseEnergy));
+      asmrAudio.playRelease(activePreset.audioProfile.kind, Math.max(0.24, releaseEnergy));
     };
 
     const handleWindowPointerMove = (ev: PointerEvent) => {
@@ -385,9 +396,10 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     lastWorldDragPointRef.current.copy(e.point);
     pendingDragDeltaWorldRef.current.set(0, 0, 0);
 
-    const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.56, physics);
-    const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
-    asmrAudio.playSquish(soundMat, Math.max(0.32, energy + 0.24));
+    const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.56, physics, activePreset);
+    slimeAnchorPosRef.current.copy(localPoint);
+    slimePullTipRef.current.copy(localPoint);
+    asmrAudio.playSquish(activePreset.audioProfile.kind, Math.max(0.32, energy + 0.24));
     if (bagged) {
       asmrAudio.playPlasticCrinkle(0.52);
       if (pouchBridgeRef) {
@@ -534,19 +546,21 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         holdTimeRef.current,
         physics,
         dt,
+        activePreset,
       );
+      slimePullTipRef.current.copy(localHitPointRef.current).addScaledVector(scratchLocalDelta, 1.35);
 
       pendingDragDeltaWorldRef.current.set(0, 0, 0);
 
       const now = performance.now();
-      const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
+      const soundMat = activePreset.audioProfile.kind;
 
       if (stretchEnergy > 0.08 && now - lastAudioTimeRef.current > 125) {
-        const dynSpeed = Math.min(1, stretchEnergy * 2.3);
+        const dynSpeed = Math.min(1, stretchEnergy * 2.3 * activePreset.audioProfile.stretchGain);
         asmrAudio.playStretch(soundMat, dynSpeed);
         if (bagged) asmrAudio.playPlasticRub(Math.min(1, stretchEnergy * 2.4));
         lastAudioTimeRef.current = now;
-        if (toyId === 'purple-yam-cream' || toyId === 'crispy-sweet-potato') {
+        if (toyId === 'purple-yam-cream' || toyId === 'crispy-sweet-potato' || materialPresetId === 'stretchy-slime') {
           emitMaterialSurprise(localHitPointRef.current, localHitNormalRef.current, stretchEnergy * 2, 240);
         }
       } else if (
@@ -562,7 +576,25 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       }
     }
 
-    const activeEnergy = deformer.step(dt, physics, isHoldingRef.current);
+    // Dynamic glossy sticky slime pull filament when dragging in `stretchy-slime` mode!
+    if (slimeStrandRef.current) {
+      const showStrand =
+        materialPresetId === 'stretchy-slime' &&
+        isHoldingRef.current &&
+        slimeAnchorPosRef.current.distanceTo(slimePullTipRef.current) > 0.09;
+      slimeStrandRef.current.visible = showStrand;
+      if (showStrand) {
+        const a = slimeAnchorPosRef.current;
+        const b = slimePullTipRef.current;
+        const dist = Math.min(0.45, a.distanceTo(b));
+        slimeStrandRef.current.position.copy(a).lerp(b, 0.5);
+        slimeStrandRef.current.lookAt(mesh.localToWorld(b.clone()));
+        const rad = Math.max(0.024, 0.068 - dist * 0.09);
+        slimeStrandRef.current.scale.set(rad, rad, dist * 0.95);
+      }
+    }
+
+    const activeEnergy = deformer.step(dt, physics, isHoldingRef.current, activePreset);
 
     // Sync LIVE deformed toy surface (and intact crispy shell when present) into SweetPotatoSurfaceField
     // so PackageWrapper's FrontFilm drapes cleanly over ALL 4 toys with ZERO clipping!
@@ -610,73 +642,112 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   });
 
   const materialProps = useMemo(() => {
-    if (toyId === 'roasted-sweet-potato') {
-      // Natural warm matte roasted sweet potato PBR (soft organic roasted skin + subtle localized baked oil!)
+    const vp = activePreset.visualParameters;
+    const sp = activePreset.surfaceProperties;
+
+    // Base toy-authentic maps & normal scale
+    const baseNormal =
+      toyId === 'roasted-sweet-potato'
+        ? 0.62
+        : toyId === 'crispy-sweet-potato'
+          ? 0.88
+          : toyId === 'purple-yam-cream'
+            ? 0.85
+            : 0.22;
+
+    const scaledNormal = baseNormal * sp.normalIntensity;
+
+    // When using each toy's signature native preset, keep its bespoke photoreal PBR calibration;
+    // when switching MaterialPreset (slow-foam / bouncy-jelly / stretchy-slime / mochi-dough / whipped-cream),
+    // visibly transform gloss, translucency, sheen & light scatter in real time!
+    if (!isCustomPreset) {
+      if (toyId === 'roasted-sweet-potato') {
+        return {
+          vertexColors: true,
+          map: textures.map,
+          normalMap: textures.normalMap,
+          normalScale: new THREE.Vector2(0.62, 0.62),
+          roughness: 0.94,
+          roughnessMap: textures.roughnessMap,
+          aoMap: textures.aoMap,
+          aoMapIntensity: 0.45,
+          metalness: 0.0,
+          clearcoat: 0.11,
+          clearcoatRoughness: 0.48,
+        };
+      }
+      if (toyId === 'crispy-sweet-potato') {
+        return {
+          vertexColors: true,
+          map: textures.map,
+          normalMap: textures.normalMap,
+          normalScale: new THREE.Vector2(0.88, 0.88),
+          roughness: 0.84,
+          roughnessMap: textures.roughnessMap,
+          metalness: 0.0,
+          clearcoat: 0.3,
+          clearcoatRoughness: 0.32,
+        };
+      }
+      if (toyId === 'purple-yam-cream') {
+        return {
+          vertexColors: true,
+          normalMap: textures.normalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughness: 0.6,
+          roughnessMap: textures.roughnessMap,
+          metalness: 0.0,
+          clearcoat: 0.08,
+          clearcoatRoughness: 0.56,
+          sheen: 0.52,
+          sheenRoughness: 0.68,
+          sheenColor: new THREE.Color(variant.material?.sheenColor ?? '#FAF2E8'),
+        };
+      }
       return {
         vertexColors: true,
-        map: textures.map,
         normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(0.62, 0.62),
-        roughness: 0.94,
-        roughnessMap: textures.roughnessMap,
-        aoMap: textures.aoMap,
-        aoMapIntensity: 0.45,
+        normalScale: new THREE.Vector2(0.22, 0.22),
+        roughness: 0.1,
         metalness: 0.0,
-        clearcoat: 0.11,
-        clearcoatRoughness: 0.48,
+        transmission: 0.62,
+        thickness: 1.25,
+        ior: 1.36,
+        attenuationColor: new THREE.Color(variant.material?.attenuationColor ?? '#FF96A4'),
+        attenuationDistance: 1.45,
+        emissive: new THREE.Color(variant.material?.emissive ?? '#F8A9B2'),
+        emissiveIntensity: 0.055,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.15,
       };
     }
 
-    if (toyId === 'crispy-sweet-potato') {
-      // Natural moist fibrous golden-orange baked honey sweet potato inner core (NOT shiny plastic!)
-      return {
-        vertexColors: true,
-        map: textures.map,
-        normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(0.88, 0.88),
-        roughness: 0.84,
-        roughnessMap: textures.roughnessMap,
-        metalness: 0.0,
-        clearcoat: 0.3,
-        clearcoatRoughness: 0.32,
-      };
-    }
-
-    if (toyId === 'purple-yam-cream') {
-      // Real Japanese pâtisserie purple sweet potato paste & dense velvety Chantilly cream
-      return {
-        vertexColors: true,
-        normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughness: 0.6,
-        roughnessMap: textures.roughnessMap,
-        metalness: 0.0,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.56,
-        sheen: 0.52,
-        sheenRoughness: 0.68,
-        sheenColor: new THREE.Color('#FAF2E8'),
-      };
-    }
-
-    // Soft translucent Japanese Hakuto white-peach konjac jelly (luminous internal light scatter & Q-bounce!)
+    // Active custom MaterialPreset visual override (truly transforms matte/jelly/slime/mochi/cream!)
     return {
       vertexColors: true,
+      map: textures.map,
       normalMap: textures.normalMap,
-      normalScale: new THREE.Vector2(0.22, 0.22),
-      roughness: 0.1,
+      normalScale: new THREE.Vector2(scaledNormal, scaledNormal),
+      roughness: vp.roughnessOverride ?? 0.92 * vp.roughnessScale,
+      roughnessMap: vp.roughnessOverride === null ? textures.roughnessMap : null,
+      aoMap: textures.aoMap,
+      aoMapIntensity: vp.transmission > 0.2 ? 0.15 : 0.42,
       metalness: 0.0,
-      transmission: 0.62,
-      thickness: 1.25,
-      ior: 1.36,
-      attenuationColor: new THREE.Color('#FF96A4'),
-      attenuationDistance: 1.45,
-      emissive: new THREE.Color('#F8A9B2'),
-      emissiveIntensity: 0.055,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.15,
+      transmission: vp.transmission,
+      thickness: vp.thickness,
+      ior: vp.ior,
+      attenuationColor: new THREE.Color(variant.material?.attenuationColor ?? vp.attenuationColor),
+      attenuationDistance: vp.attenuationDistance,
+      clearcoat: vp.clearcoat,
+      clearcoatRoughness: vp.clearcoatRoughness,
+      sheen: vp.sheen,
+      sheenRoughness: vp.sheenRoughness,
+      sheenColor: new THREE.Color(variant.material?.sheenColor ?? vp.sheenColor),
+      emissive: new THREE.Color(variant.material?.emissive ?? vp.emissiveTint),
+      emissiveIntensity: vp.emissiveIntensity,
+      envMapIntensity: vp.envMapIntensity,
     };
-  }, [textures, toyId]);
+  }, [textures, toyId, activePreset, isCustomPreset, variant]);
 
   return (
     <group ref={groupRef}>
@@ -687,7 +758,20 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         receiveShadow
         onPointerDown={handlePointerDown}
       >
-        <meshPhysicalMaterial {...materialProps} />
+        <meshPhysicalMaterial key={`${toyId}-${materialPresetId}`} {...materialProps} />
+      </mesh>
+
+      {/* Glossy viscous slime stretch tether filament (only visible when dragging in `stretchy-slime` mode!) */}
+      <mesh ref={slimeStrandRef} visible={false} raycast={() => null} renderOrder={6}>
+        <cylinderGeometry args={[0.24, 0.72, 1, 14]} />
+        <meshPhysicalMaterial
+          color={variant.palette.primary}
+          roughness={0.07}
+          clearcoat={1.0}
+          clearcoatRoughness={0.03}
+          transparent
+          opacity={0.58}
+        />
       </mesh>
 
       {/* Dev-only Soft-Body Deformation Wireframe Inspector (never ships to production!) */}

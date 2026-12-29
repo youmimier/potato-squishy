@@ -17,6 +17,7 @@ export const SecretHintPill: React.FC = () => {
   const secrets = getSecretsForToy(currentToyId);
   const foundCount = secrets.filter((s) => discoveredSecrets[s.id]).length;
   const nextSecret = secrets.find((s) => !discoveredSecrets[s.id]);
+  const progressPct = secrets.length > 0 ? Math.round((foundCount / secrets.length) * 100) : 0;
 
   return (
     <div
@@ -27,6 +28,9 @@ export const SecretHintPill: React.FC = () => {
       <span className="secret-hint-count">
         <Sparkles size={13} />
         秘密 {foundCount}/{secrets.length}
+      </span>
+      <span className="secret-hint-progress" aria-hidden="true">
+        <span className="secret-hint-progress-fill" style={{ width: `${progressPct}%` }} />
       </span>
       <span className="secret-hint-divider" />
       {secretHintsEnabled ? (

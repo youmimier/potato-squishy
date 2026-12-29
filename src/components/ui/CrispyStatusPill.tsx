@@ -21,9 +21,13 @@ export const CrispyStatusPill: React.FC = () => {
           点击或按压焦糖蜡壳 · 触发独一无二的裂纹与碎裂
         </span>
       )}
-      {crustPhase === 'cracking' && (
+      {(crustPhase === 'cracking' || crustPhase === 'lifting') && (
         <div className="crispy-progress-wrap">
-          <span className="crispy-status-text">裂纹蔓延中 · 继续按压捏碎脆壳</span>
+          <span className="crispy-status-text">
+            {crustPhase === 'lifting'
+              ? '局部糖壳翘起脱落中 · 再按压即可大面积碎裂'
+              : '细小裂纹蔓延中 · 继续按压捏碎糖壳'}
+          </span>
           <div className="crispy-bar">
             <div className="crispy-bar-fill" style={{ width: `${pct}%` }} />
           </div>

@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { ArrowRight, Sparkles, X } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { SECRET_MAP, getSecretsForToy } from '../../data/secrets';
 import { SECRET_KIND_META } from '../../types/secret';
-import { TOY_MAP } from '../../data/toys';
+import { TOYS, TOY_MAP } from '../../data/toys';
+import { asmrAudio } from '../../engine/asmrAudioEngine';
 
 /**
  * 秘密发现卡片：发现秘密时弹出，展示名称、描述、经验奖励与下一个秘密提示。
@@ -12,6 +13,7 @@ export const SecretCard: React.FC = () => {
   const last = useGameStore((s) => s.lastSecretDiscovery);
   const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
   const clear = useGameStore((s) => s.clearSecretDiscovery);
+  const selectToy = useGameStore((s) => s.selectToy);
 
   useEffect(() => {
     if (!last) return;
@@ -26,6 +28,18 @@ export const SecretCard: React.FC = () => {
   const toy = TOY_MAP[def.toyId];
   const meta = SECRET_KIND_META[def.kind];
   const next = getSecretsForToy(def.toyId).find((s) => !discoveredSecrets[s.id]);
+
+  const handleNext = () => {
+    const idx = TOYS.findIndex((t) => t.id === def.toyId);
+    const nextWithSecrets = TOYS.find(
+      (t) =>
+        t.id !== def.toyId &&
+        getSecretsForToy(t.id).some((s) => !discoveredSecrets[s.id]),
+    );
+    const nextToy = nextWithSecrets ?? TOYS[(idx + 1) % TOYS.length];
+    selectToy(nextToy.id);
+    asmrAudio.playUiChime('switch');
+  };
 
   return (
     <div className="secret-card-layer" onClick={clear}>
@@ -65,6 +79,20 @@ export const SecretCard: React.FC = () => {
             <span>{next.hint}</span>
           </div>
         )}
+
+        <div className="secret-card-actions">
+          <button type="button" className="secret-card-btn" onClick={clear}>
+            继续探索
+          </button>
+          <button
+            type="button"
+            className="secret-card-btn is-primary"
+            onClick={handleNext}
+          >
+            下一个
+            <ArrowRight size={14} />
+          </button>
+        </div>
       </div>
     </div>
   );

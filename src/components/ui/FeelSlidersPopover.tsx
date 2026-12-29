@@ -2,6 +2,12 @@ import React from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
+import {
+  DEFAULT_TOY_MATERIAL_PRESET,
+  MATERIAL_PRESETS,
+  MATERIAL_PRESET_MAP,
+} from '../../data/materialPresets';
+import { asmrAudio } from '../../engine/asmrAudioEngine';
 import type { ToyPhysicsParams } from '../../types/toy';
 
 interface SliderMeta {
@@ -22,6 +28,10 @@ export const FeelSlidersPopover: React.FC = () => {
   const feelPanelOpen = useGameStore((s) => s.feelPanelOpen);
   const currentToyId = useGameStore((s) => s.currentToyId);
   const physics = useGameStore((s) => s.physicsOverrides[s.currentToyId]);
+  const activePresetId = useGameStore(
+    (s) => s.materialPresets[s.currentToyId] ?? DEFAULT_TOY_MATERIAL_PRESET[s.currentToyId],
+  );
+  const selectMaterialPreset = useGameStore((s) => s.selectMaterialPreset);
   const updatePhysicsParam = useGameStore((s) => s.updatePhysicsParam);
   const resetCurrentPhysics = useGameStore((s) => s.resetCurrentPhysics);
   const setFeelPanelOpen = useGameStore((s) => s.setFeelPanelOpen);
@@ -29,6 +39,7 @@ export const FeelSlidersPopover: React.FC = () => {
   if (!feelPanelOpen) return null;
 
   const toy = TOY_MAP[currentToyId];
+  const activePreset = MATERIAL_PRESET_MAP[activePresetId];
   const sliders: SliderMeta[] = toy.hasCrispyShell
     ? [
         ...BASE_SLIDERS,
@@ -40,8 +51,8 @@ export const FeelSlidersPopover: React.FC = () => {
     <div className="popover-card feel-popover">
       <div className="popover-header">
         <div>
-          <span className="popover-title">手感实验室 · {toy.name}</span>
-          <p className="popover-subtitle">实时微调物理形变与回弹节奏</p>
+          <span className="popover-title">材质与手感实验室 · {toy.name}</span>
+          <p className="popover-subtitle">切换真实材质预设或微调物理回弹</p>
         </div>
         <button
           type="button"
@@ -51,6 +62,35 @@ export const FeelSlidersPopover: React.FC = () => {
         >
           <X size={15} />
         </button>
+      </div>
+
+      {/* Unified MaterialPreset Selector (truly changes visual + physics + stretch + recovery + ASMR audio!) */}
+      <div className="material-preset-block">
+        <div className="material-preset-grid" role="radiogroup" aria-label="切换捏捏材质">
+          {MATERIAL_PRESETS.map((preset) => {
+            const active = preset.materialId === activePresetId;
+            return (
+              <button
+                key={preset.materialId}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={`material-preset-chip ${active ? 'is-active' : ''}`}
+                onClick={() => {
+                  selectMaterialPreset(preset.materialId);
+                  asmrAudio.playUiChime('switch');
+                }}
+              >
+                <span
+                  className="material-preset-dot"
+                  style={{ background: preset.swatchGradient }}
+                />
+                <span>{preset.name}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="material-preset-desc">{activePreset.description}</p>
       </div>
 
       <div className="feel-sliders-list">
@@ -79,10 +119,13 @@ export const FeelSlidersPopover: React.FC = () => {
       <button
         type="button"
         className="reset-feel-btn"
-        onClick={resetCurrentPhysics}
+        onClick={() => {
+          resetCurrentPhysics();
+          asmrAudio.playUiChime('restore');
+        }}
       >
         <RotateCcw size={13} />
-        <span>恢复「{toy.name}」原厂手感</span>
+        <span>恢复「{toy.name}」原厂材质与手感</span>
       </button>
     </div>
   );

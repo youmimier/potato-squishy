@@ -10,6 +10,7 @@ import { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
 import { TOY_MAP } from '../../data/toys';
+import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
 
 /**
  * Subtle warm cream studio paper/linen tabletop texture (NO harsh graph-paper grid!).
@@ -42,7 +43,7 @@ function createTabletopTextures() {
   return { studioSurfaceMap };
 }
 
-const StudioTabletopStage: React.FC = () => {
+const StudioTabletopStage: React.FC<{ tint?: string }> = ({ tint = '#FFFFFF' }) => {
   const { studioSurfaceMap } = useMemo(() => createTabletopTextures(), []);
 
   useEffect(() => {
@@ -56,7 +57,12 @@ const StudioTabletopStage: React.FC = () => {
       {/* Clean consistent matte warm cream food-photography tabletop for ALL 4 toys */}
       <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.002, 0]}>
         <circleGeometry args={[14, 64]} />
-        <meshStandardMaterial map={studioSurfaceMap} roughness={0.96} metalness={0.0} />
+        <meshStandardMaterial
+          map={studioSurfaceMap}
+          color={tint}
+          roughness={0.96}
+          metalness={0.0}
+        />
       </mesh>
     </group>
   );
@@ -85,6 +91,10 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
   const cameraPreset = useDebugStore((s) => (import.meta.env.DEV ? s.cameraPreset : 'default'));
 
   const toyDef = TOY_MAP[currentToyId];
+  const variantId = useGameStore(
+    (s) => s.variantByToy[s.currentToyId] ?? DEFAULT_VARIANT_ID[s.currentToyId],
+  );
+  const variant = getVariant(currentToyId, variantId);
   const stageGroupRef = useRef<THREE.Group>(null);
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const cameraLerpGoalRef = useRef<THREE.Vector3 | null>(null);
@@ -218,7 +228,7 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
       </Environment>
 
       <group ref={stageGroupRef}>
-        <StudioTabletopStage />
+        <StudioTabletopStage tint={variant.palette.studioBgTop} />
 
         {/* Unified Transparent Square Plastic Bag wrapping ALL 4 toys by default! */}
         <PackageWrapper
@@ -293,6 +303,11 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
 
 export const StudioScene: React.FC = () => {
   const interactionMode = useGameStore((s) => s.interactionMode);
+  const currentToyId = useGameStore((s) => s.currentToyId);
+  const variantId = useGameStore(
+    (s) => s.variantByToy[s.currentToyId] ?? DEFAULT_VARIANT_ID[s.currentToyId],
+  );
+  const variant = getVariant(currentToyId, variantId);
 
   const [isInteractingWithToy, setIsInteractingWithToy] = useState(false);
 
@@ -306,7 +321,7 @@ export const StudioScene: React.FC = () => {
     <div
       className="studio-canvas-wrap"
       style={{
-        background: 'radial-gradient(circle at 50% 38%, #FBF7F0 0%, #EFE6D8 100%)',
+        background: `radial-gradient(circle at 50% 38%, ${variant.palette.studioBgTop} 0%, ${variant.palette.studioBgBottom} 100%)`,
       }}
     >
       <Canvas

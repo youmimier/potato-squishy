@@ -6,16 +6,18 @@ import { createCrispyShellGeometry } from '../../engine/proceduralGeometries';
 import {
   CrispyShardData,
   CrustCrackCanvas,
-  SparkleDustParticle,
+  InstancedCrumbData,
   createShardVariantGeometries,
-  spawnEarlyChippedFlakes,
-  spawnShatterDust,
-  spawnShatterShards,
+  createSmallChipGeometry,
+  createSugarCrumbGeometry,
+  spawnFourTierShatter,
+  spawnProgressiveImpactPieces,
   splitShardIntoCrumbs,
 } from '../../engine/crustFractureSystem';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
+import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
 import type { PouchTouchBridge } from './PackageWrapper';
 import type { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import type { ToyPhysicsParams } from '../../types/toy';
@@ -34,19 +36,23 @@ interface CrispyCrustLayerProps {
 
 const BAG_FLOOR_Y = 0.022;
 const CORE_CENTER_Y = 0.46;
-// Strict world-space inner chamber bounds inside the square plastic bag (halfX=1.6, halfZ=1.54, seal=0.14)
 const BAG_INNER_HALF_X = 1.24;
 const BAG_INNER_HALF_Z = 1.18;
 
+const MAX_TIER2_INSTANCES = 80;
+const MAX_TIER3_INSTANCES = 140;
+
 /**
- * Dual-layer Crispy Wax-Coated Shell + Procedural Branching Cracks + Interactive 3D Shards.
+ * V2.2 4-Tier Progressive Crispy Sugar-Glass Fracture System:
+ * - Stage 1 (intact): Complete translucent amber sugar shell inside intact square bag.
+ * - Stage 2 (cracking): Branching cracks spread directly from finger impact UV + tiny sugar chips.
+ * - Stage 3 (lifting): Local cracked shell buckles/lifts outward and peels off real curved flakes.
+ * - Stage 4 (shattered): Wave-propagated 4-tier shatter (~141 pieces: 11 curved large plates ->
+ *   24 medium shards -> 38 instanced small chips -> 68 instanced fine sugar crumbs) settling in order!
+ * - Stage 5 (二次碾碎): Click shards or press/sweep crumbs to crush into finer translucent sugar crystals!
  *
- * Stages:
- * 1. Intact translucent amber wax shell wrapping the honey sweet potato core.
- * 2. Pressing anywhere creates a local dent + unique branching crack network at exact hit UV.
- * 3. Reaching shatter threshold explodes shell into 26 irregular 3D shards falling onto the dish.
- * 4. Post-shatter: inner soft honey core is directly squishable, AND fallen shards can be
- *    tapped/pressed to CRUNCH into smaller crumbs or dragged/swept across the ceramic plate!
+ * Uses Tiered Physics + InstancedMesh (Tier 2 & Tier 3 = only 2 draw calls) for silky 60 FPS!
+ * All 4 tiers are strictly clamped in world space inside the intact plastic bag chamber.
  */
 export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   physics,
@@ -60,91 +66,57 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   onInteractingChange,
 }) => {
   const interactionMode = useGameStore((s) => s.interactionMode);
+  const variantId = useGameStore(
+    (s) => s.variantByToy['crispy-sweet-potato'] ?? DEFAULT_VARIANT_ID['crispy-sweet-potato'],
+  );
+  const variant = getVariant('crispy-sweet-potato', variantId);
+  const shellTintColor = useMemo(
+    () => new THREE.Color(variant.shellTint ?? '#FFFFFF'),
+    [variant],
+  );
+  const shellEmissiveColor = useMemo(
+    () => new THREE.Color(variant.shellEmissive ?? '#000000'),
+    [variant],
+  );
+  const tintShardColor = (hex: string) => new THREE.Color(hex).multiply(shellTintColor);
   const { camera, gl } = useThree();
   const resetSignal = useGameStore((s) => s.resetSignal);
   const setCrustState = useGameStore((s) => s.setCrustState);
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
   const recordCrustCrack = useGameStore((s) => s.recordCrustCrack);
-  const shardInspect = useDebugStore((s) => (import.meta.env.DEV ? s.shardInspect : false));
   const recordShardCrush = useGameStore((s) => s.recordShardCrush);
   const recordSquish = useGameStore((s) => s.recordSquish);
   const markInteracted = useGameStore((s) => s.markInteracted);
   const discoverSecret = useGameStore((s) => s.discoverSecret);
+  const shardInspect = useDebugStore((s) => (import.meta.env.DEV ? s.shardInspect : false));
 
   const cosRot = Math.cos(potatoRotY);
   const sinRot = Math.sin(potatoRotY);
 
-  /**
-   * Clamps any shard strictly inside the UNROTATED square plastic bag chamber in world space!
-   * Converts local (lx, lz) -> world (wx, wz), clamps to |wx| <= BAG_INNER_HALF_X - rad
-   * and |wz| <= BAG_INNER_HALF_Z - rad (plus FrontFilm ceiling!), then transforms back to local.
-   */
-  const clampShardToBagWorld = (s: CrispyShardData, bounce = false) => {
-    if (!bagged) return;
-    const rad = Math.min(0.24, 0.17 * s.scale);
-    const maxX = BAG_INNER_HALF_X - rad;
-    const maxZ = BAG_INNER_HALF_Z - rad;
-
-    let wx = s.position.x * cosRot + s.position.z * sinRot;
-    let wz = -s.position.x * sinRot + s.position.z * cosRot;
-    let vwx = s.velocity.x * cosRot + s.velocity.z * sinRot;
-    let vwz = -s.velocity.x * sinRot + s.velocity.z * cosRot;
-
-    let hitWall = false;
-    if (Math.abs(wx) > maxX) {
-      wx = Math.sign(wx) * maxX;
-      if (bounce) {
-        vwx *= -0.35;
-        vwz *= 0.78;
-      }
-      hitWall = true;
-    }
-    if (Math.abs(wz) > maxZ) {
-      wz = Math.sign(wz) * maxZ;
-      if (bounce) {
-        vwz *= -0.35;
-        vwx *= 0.78;
-      }
-      hitWall = true;
-    }
-
-    if (hitWall) {
-      s.position.x = wx * cosRot - wz * sinRot;
-      s.position.z = wx * sinRot + wz * cosRot;
-      if (bounce) {
-        s.velocity.x = vwx * cosRot - vwz * sinRot;
-        s.velocity.z = vwx * sinRot + vwz * cosRot;
-      }
-    }
-
-    // Also keep shards below FrontFilm so NO airborne or stacked shard ever pokes through the top film!
-    const filmCeilY = Math.max(0.26, surfaceFieldRef.current.sampleDrapeY(wx, wz) - 0.035);
-    if (s.position.y > filmCeilY) {
-      s.position.y = filmCeilY;
-      if (s.velocity.y > 0) s.velocity.y *= -0.25;
-    }
-  };
-
   const shellMeshRef = useRef<THREE.Mesh>(null);
   const shellGeo = useMemo(() => createCrispyShellGeometry(), []);
-  // Clamp outer crispy shell inward dent to 0.036 so it NEVER clips through the inner soft core!
   const shellDeformer = useMemo(
     () => new SoftBodyDeformer(shellGeo, 0.015, { maxAllowedIndent: 0.036 }),
     [shellGeo],
   );
   const crackCanvas = useMemo(() => new CrustCrackCanvas(), []);
   const shardVariants = useMemo(() => createShardVariantGeometries(), []);
+  const smallChipGeo = useMemo(() => createSmallChipGeometry(), []);
+  const sugarCrumbGeo = useMemo(() => createSugarCrumbGeometry(), []);
 
+  // Tier 0 & 1 Interactive Rigid-Body Shards
   const [shattered, setShattered] = useState(false);
   const [shards, setShards] = useState<CrispyShardData[]>([]);
   const shardsRef = useRef<CrispyShardData[]>([]);
   const shardMeshRefs = useRef<Map<number, THREE.Mesh>>(new Map());
 
-  // Sparkling sugar/wax dust particles on shatter & crush
-  const [dustParticles, setDustParticles] = useState<SparkleDustParticle[]>([]);
-  const dustRef = useRef<SparkleDustParticle[]>([]);
-  const dustMeshRefs = useRef<Map<number, THREE.Mesh>>(new Map());
+  // Tier 2 (Small Thin Chips) & Tier 3 (Fine Sugar Crumbs) InstancedMeshes
+  const tier2MeshRef = useRef<THREE.InstancedMesh>(null);
+  const tier3MeshRef = useRef<THREE.InstancedMesh>(null);
+  const crumbsRef = useRef<InstancedCrumbData[]>([]);
+  const dummyObj = useMemo(() => new THREE.Object3D(), []);
+  const zeroMatrix = useMemo(() => new THREE.Matrix4().makeScale(0, 0, 0), []);
 
   // Integrity & holding state
   const integrityRef = useRef(1.0);
@@ -155,11 +127,9 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   const lastShellHitLocalRef = useRef(new THREE.Vector3(0, 0.8, 0.5));
   const lastShellNormalLocalRef = useRef(new THREE.Vector3(0, 1, 0));
 
-  // Sweeping shards across ceramic plate
   const isSweepingRef = useRef(false);
   const lastSweepPointRef = useRef(new THREE.Vector3());
 
-  // 剥壳手势识别（横向快速划过蜡壳）
   const shellDownTimeRef = useRef(0);
   const shellDragDistRef = useRef(0);
   const shellSwipeDxRef = useRef(0);
@@ -167,7 +137,6 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   const shellLastWorldRef = useRef(new THREE.Vector3());
   const shellActivePointerRef = useRef<number | null>(null);
 
-  // Stiffer physics profile specifically for the outer wax shell before it breaks
   const shellPhysics = useMemo<ToyPhysicsParams>(
     () => ({
       softness: 0.34,
@@ -181,7 +150,60 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     [physics.brittleness],
   );
 
-  // Expose live intact shell mesh to SquishyToyMesh/PackageWrapper heightfield so FrontFilm drapes cleanly!
+  /**
+   * Strict World-Space Bag Containment for ANY shard/chip/crumb!
+   * Converts local (lx, lz) -> unrotated bag world (wx, wz), clamps inside inner heat-seal bounds
+   * and below FrontFilm ceiling, then converts back to local!
+   */
+  const clampPointToBagWorld = (
+    pos: THREE.Vector3,
+    vel: THREE.Vector3,
+    rad: number,
+    bounce: boolean,
+  ) => {
+    if (!bagged) return;
+    const maxX = BAG_INNER_HALF_X - rad;
+    const maxZ = BAG_INNER_HALF_Z - rad;
+
+    let wx = pos.x * cosRot + pos.z * sinRot;
+    let wz = -pos.x * sinRot + pos.z * cosRot;
+    let vwx = vel.x * cosRot + vel.z * sinRot;
+    let vwz = -vel.x * sinRot + vel.z * cosRot;
+
+    let hitWall = false;
+    if (Math.abs(wx) > maxX) {
+      wx = Math.sign(wx) * maxX;
+      if (bounce) {
+        vwx *= -0.32;
+        vwz *= 0.76;
+      }
+      hitWall = true;
+    }
+    if (Math.abs(wz) > maxZ) {
+      wz = Math.sign(wz) * maxZ;
+      if (bounce) {
+        vwz *= -0.32;
+        vwx *= 0.76;
+      }
+      hitWall = true;
+    }
+
+    if (hitWall) {
+      pos.x = wx * cosRot - wz * sinRot;
+      pos.z = wx * sinRot + wz * cosRot;
+      if (bounce) {
+        vel.x = vwx * cosRot - vwz * sinRot;
+        vel.z = vwx * sinRot + vwz * cosRot;
+      }
+    }
+
+    const filmCeilY = Math.max(0.24, surfaceFieldRef.current.sampleDrapeY(wx, wz) - 0.035);
+    if (pos.y > filmCeilY) {
+      pos.y = filmCeilY;
+      if (vel.y > 0) vel.y *= -0.22;
+    }
+  };
+
   useEffect(() => {
     if (shellMeshOutRef) {
       shellMeshOutRef.current = shattered ? null : shellMeshRef.current;
@@ -191,16 +213,58 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     };
   }, [shattered, shellMeshOutRef]);
 
-  // Dispose GPU assets on unmount
   useEffect(() => {
     return () => {
       shellGeo.dispose();
       crackCanvas.dispose();
       shardVariants.forEach((g) => g.dispose());
+      smallChipGeo.dispose();
+      sugarCrumbGeo.dispose();
     };
-  }, [shellGeo, crackCanvas, shardVariants]);
+  }, [shellGeo, crackCanvas, shardVariants, smallChipGeo, sugarCrumbGeo]);
 
-  // Restore / reset crispy shell cleanly
+  // Helper to hide all unused instanced slots cleanly
+  const clearInstancedMeshes = () => {
+    const m2 = tier2MeshRef.current;
+    if (m2) {
+      for (let i = 0; i < MAX_TIER2_INSTANCES; i++) m2.setMatrixAt(i, zeroMatrix);
+      m2.count = 0;
+      m2.instanceMatrix.needsUpdate = true;
+    }
+    const m3 = tier3MeshRef.current;
+    if (m3) {
+      for (let i = 0; i < MAX_TIER3_INSTANCES; i++) m3.setMatrixAt(i, zeroMatrix);
+      m3.count = 0;
+      m3.instanceMatrix.needsUpdate = true;
+    }
+  };
+
+  // Pre-initialize instanceColor attribute on mount so Three.js compiles USE_INSTANCING_COLOR on frame 1!
+  useEffect(() => {
+    const initColor = new THREE.Color('#E07B1A');
+    const m2 = tier2MeshRef.current;
+    if (m2) {
+      for (let i = 0; i < MAX_TIER2_INSTANCES; i++) {
+        m2.setMatrixAt(i, zeroMatrix);
+        m2.setColorAt(i, initColor);
+      }
+      m2.count = 0;
+      m2.instanceMatrix.needsUpdate = true;
+      if (m2.instanceColor) m2.instanceColor.needsUpdate = true;
+    }
+    const m3 = tier3MeshRef.current;
+    if (m3) {
+      for (let i = 0; i < MAX_TIER3_INSTANCES; i++) {
+        m3.setMatrixAt(i, zeroMatrix);
+        m3.setColorAt(i, initColor);
+      }
+      m3.count = 0;
+      m3.instanceMatrix.needsUpdate = true;
+      if (m3.instanceColor) m3.instanceColor.needsUpdate = true;
+    }
+  }, [zeroMatrix]);
+
+  // Restore / reset crispy shell & all 4 tiers of shards cleanly
   useEffect(() => {
     integrityRef.current = 1.0;
     isPressingShellRef.current = false;
@@ -208,14 +272,34 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     crackCanvas.clear();
     shellDeformer.reset(true);
     shardsRef.current = [];
-    dustRef.current = [];
+    crumbsRef.current = [];
     setShards([]);
-    setDustParticles([]);
     setShattered(false);
+    clearInstancedMeshes();
     setCrustState('intact', 1, 0);
   }, [resetSignal, crackCanvas, shellDeformer, setCrustState]);
 
-  const triggerShatter = (impactLocal: THREE.Vector3, impactWorld: THREE.Vector3, fromPeel = false) => {
+  const appendCrumbs = (incoming: InstancedCrumbData[]) => {
+    for (const c of incoming) {
+      clampPointToBagWorld(c.position, c.velocity, c.tier === 2 ? 0.08 : 0.04, false);
+    }
+    const t2: InstancedCrumbData[] = [];
+    const t3: InstancedCrumbData[] = [];
+    for (const item of [...crumbsRef.current, ...incoming]) {
+      if (item.tier === 2) t2.push(item);
+      else t3.push(item);
+    }
+    crumbsRef.current = [...t2.slice(-MAX_TIER2_INSTANCES), ...t3.slice(-MAX_TIER3_INSTANCES)];
+  };
+
+  const getTotalPieceCount = (rigidList: CrispyShardData[]) =>
+    rigidList.length + crumbsRef.current.filter((c) => c.tier === 2).length;
+
+  const triggerShatter = (
+    impactLocal: THREE.Vector3,
+    impactWorld: THREE.Vector3,
+    fromPeel = false,
+  ) => {
     setShattered(true);
     isPressingShellRef.current = false;
     setPackagePressed(false);
@@ -223,84 +307,65 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     pouchBridgeRef.current.active = false;
     onInteractingChange(false);
 
-    const spawned = spawnShatterShards(impactLocal, BAG_FLOOR_Y, CORE_CENTER_Y);
-    spawned.forEach((s) => clampShardToBagWorld(s, false));
-    const mergedShards = [...shardsRef.current, ...spawned].slice(-38);
+    const { shards: spawnedShards, crumbs: spawnedCrumbs } = spawnFourTierShatter(
+      impactLocal,
+      BAG_FLOOR_Y,
+      CORE_CENTER_Y,
+    );
+    spawnedShards.forEach((s) =>
+      clampPointToBagWorld(s.position, s.velocity, Math.min(0.24, 0.17 * s.scale), false),
+    );
+    const mergedShards = [...shardsRef.current, ...spawnedShards].slice(-42);
     shardsRef.current = mergedShards;
     setShards(mergedShards);
+    appendCrumbs(spawnedCrumbs);
 
-    const burstDust = spawnShatterDust(impactLocal, 24);
-    dustRef.current = [...dustRef.current, ...burstDust];
-    setDustParticles([...dustRef.current]);
-
-    setCrustState('shattered', 0, mergedShards.length);
+    setCrustState('shattered', 0, getTotalPieceCount(mergedShards));
     asmrAudio.playCrustShatter();
     if (bagged) {
       asmrAudio.playPlasticCrinkle(0.95);
       pouchBridgeRef.current.pulsePoint.copy(impactWorld);
-      pouchBridgeRef.current.pulseImpulse = 0.9;
+      pouchBridgeRef.current.pulseImpulse = 0.92;
     }
     asmrAudio.triggerHaptic([18, 22, 32]);
-    onCameraShake(1.0);
+    onCameraShake(0.95);
     onCoreShatterImpulse();
     recordCrustCrack();
 
-    // 隐藏彩蛋「金箔碎片」：一次剥壳直接把整颗壳掀碎
     if (fromPeel && discoverSecret('csp-hidden')) {
       asmrAudio.playSecretReveal('hidden');
       asmrAudio.triggerHaptic([14, 26, 20]);
       onCameraShake(0.5);
-      const goldDust = spawnShatterDust(impactLocal, 16);
-      dustRef.current = [...dustRef.current, ...goldDust].slice(-90);
-      setDustParticles([...dustRef.current]);
     }
   };
 
-  /**
-   * 剥壳：横向快速划过蜡壳，整片掀起一块大脆壳并大幅降低完整度。
-   * 若这一下直接把壳掀碎，则触发隐藏彩蛋「金箔碎片」。
-   */
   const triggerPeel = (localPt: THREE.Vector3, worldPt: THREE.Vector3) => {
     if (shattered) return;
-
-    const isNew = discoverSecret('csp-peel');
-    if (isNew) {
+    if (discoverSecret('csp-peel')) {
       asmrAudio.playSecretReveal('peel');
       asmrAudio.triggerHaptic([14, 26, 20]);
       onCameraShake(0.45);
     }
     asmrAudio.playPeel();
 
-    // 在受击点生成一片薄脆焦糖壳碎片（严格留在袋内！）
-    const peeled: CrispyShardData = {
-      id: Math.floor(Math.random() * 1e9),
-      position: localPt.clone().add(new THREE.Vector3(0, 0.08, 0)),
-      velocity: new THREE.Vector3(
-        (Math.random() - 0.5) * 0.9,
-        0.95 + Math.random() * 0.35,
-        0.55 + Math.random() * 0.45,
-      ),
-      rotation: new THREE.Euler(Math.random() * 2, Math.random() * 2, Math.random() * 2),
-      angularVelocity: new THREE.Vector3(
-        (Math.random() - 0.5) * 8,
-        (Math.random() - 0.5) * 8,
-        (Math.random() - 0.5) * 8,
-      ),
-      scale: 1.05,
-      tier: 0,
-      variant: Math.floor(Math.random() * 8),
-      color: '#D86C14',
-      settled: false,
-      bounceCount: 0,
-    };
-    clampShardToBagWorld(peeled, false);
-    const nextShards = [...shardsRef.current, peeled];
+    const { shards: peeledShards, crumbs: peeledCrumbs } = spawnProgressiveImpactPieces(
+      localPt,
+      lastShellNormalLocalRef.current,
+      true,
+    );
+    peeledShards.forEach((s) => {
+      s.tier = 0;
+      s.variant = Math.floor(Math.random() * 6);
+      s.scale = 0.78 + Math.random() * 0.22;
+      clampPointToBagWorld(s.position, s.velocity, 0.18, false);
+    });
+    const nextShards = [...shardsRef.current, ...peeledShards].slice(-42);
     shardsRef.current = nextShards;
     setShards(nextShards);
+    appendCrumbs(peeledCrumbs);
 
-    // 裂纹 + 大幅损伤
     const uv = lastShellHitUVRef.current;
-    crackCanvas.addCrackAtUV(uv.x, uv.y, 1.0, 0.6);
+    crackCanvas.addCrackAtUV(uv.x, uv.y, 1.0, 0.65);
     shellDeformer.applyTapImpulse(
       lastShellHitLocalRef.current,
       lastShellNormalLocalRef.current,
@@ -312,13 +377,12 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     if (integrityRef.current <= 0.01) {
       triggerShatter(localPt, worldPt, true);
     } else {
-      setCrustState('cracking', integrityRef.current, nextShards.length);
-      asmrAudio.playCrustCrack(0.9);
+      setCrustState('lifting', integrityRef.current, getTotalPieceCount(nextShards));
+      asmrAudio.playCrustCrack(0.92);
       recordCrustCrack();
     }
   };
 
-  // Global release listener for shell press, peel swipe & plate sweep
   useEffect(() => {
     const onMove = (ev: PointerEvent) => {
       if (!isPressingShellRef.current) return;
@@ -385,33 +449,48 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     localNorm: THREE.Vector3,
     force: number,
   ) => {
-    const brittlenessMult = 0.65 + physics.brittleness * 0.9;
-    const damage = (0.17 + force * 0.14) * brittlenessMult;
+    const brittlenessMult = 0.62 + physics.brittleness * 0.85;
+    const damage = (0.15 + force * 0.12) * brittlenessMult;
     integrityRef.current = Math.max(0, integrityRef.current - damage);
 
     const totalDamage = 1 - integrityRef.current;
     crackCanvas.addCrackAtUV(uv.x, uv.y, force, totalDamage);
-    shellDeformer.applyTapImpulse(localPt, localNorm, 0.55 + force * 0.4, shellPhysics);
 
     if (integrityRef.current <= 0.01) {
       triggerShatter(localPt, worldPt);
     } else {
-      // Early flaking: shed 2-3 real thin chipped sugar flakes strictly inside the bag!
-      const earlyFlakes = spawnEarlyChippedFlakes(localPt, localNorm);
-      earlyFlakes.forEach((f) => clampShardToBagWorld(f, false));
-      const nextShards = [...shardsRef.current, ...earlyFlakes].slice(-36);
+      // Progressive Stage 2 (细小裂纹: > 0.58) -> Stage 3 (局部翘起: <= 0.58)!
+      const isLifting = integrityRef.current <= 0.58;
+      if (isLifting) {
+        // Subtle outward shell buckling lip right next to fracture site!
+        const liftNormal = localNorm.clone().negate();
+        shellDeformer.applyTapImpulse(localPt, liftNormal, 0.32 + force * 0.2, shellPhysics);
+      } else {
+        shellDeformer.applyTapImpulse(localPt, localNorm, 0.45 + force * 0.35, shellPhysics);
+      }
+
+      const { shards: newFlakes, crumbs: newCrumbs } = spawnProgressiveImpactPieces(
+        localPt,
+        localNorm,
+        isLifting,
+      );
+      newFlakes.forEach((f) =>
+        clampPointToBagWorld(f.position, f.velocity, Math.min(0.22, 0.17 * f.scale), false),
+      );
+      const nextShards = [...shardsRef.current, ...newFlakes].slice(-42);
       shardsRef.current = nextShards;
       setShards(nextShards);
+      appendCrumbs(newCrumbs);
 
-      setCrustState('cracking', integrityRef.current, nextShards.length);
-      asmrAudio.playCrustCrack(Math.min(1, 0.45 + totalDamage * 0.65));
+      setCrustState(isLifting ? 'lifting' : 'cracking', integrityRef.current, getTotalPieceCount(nextShards));
+      asmrAudio.playCrustCrack(Math.min(1, 0.42 + totalDamage * 0.68));
       if (bagged) {
-        asmrAudio.playPlasticCrinkle(0.75);
+        asmrAudio.playPlasticCrinkle(0.72);
         pouchBridgeRef.current.pulsePoint.copy(worldPt);
-        pouchBridgeRef.current.pulseImpulse = 0.72;
+        pouchBridgeRef.current.pulseImpulse = 0.7;
       }
-      asmrAudio.triggerHaptic(14);
-      onCameraShake(0.26 + totalDamage * 0.34);
+      asmrAudio.triggerHaptic(isLifting ? [12, 16] : 12);
+      onCameraShake(0.22 + totalDamage * 0.34);
       recordCrustCrack();
     }
   };
@@ -462,7 +541,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   };
 
   /**
-   * Tap / press a fallen wax shard -> CRUNCHES into smaller irregular crumbs!
+   * Secondary Crushing (二次碾碎): clicking any Tier 0 or Tier 1 shard breaks it into finer shards + chips + sugar crumbs!
    */
   const handleShardPointerDown = (shardId: number, e: ThreeEvent<PointerEvent>) => {
     if (interactionMode === 'orbit') return;
@@ -475,20 +554,21 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     if (idx === -1) return;
 
     const target = shardsRef.current[idx];
-    const { children, dust } = splitShardIntoCrumbs(target);
-    children.forEach((c) => clampShardToBagWorld(c, false));
+    const { children, crumbs } = splitShardIntoCrumbs(target);
+    children.forEach((c) =>
+      clampPointToBagWorld(c.position, c.velocity, Math.min(0.22, 0.16 * c.scale), false),
+    );
 
     asmrAudio.playShardCrush(target.tier);
     if (bagged) {
-      asmrAudio.playPlasticCrinkle(0.72);
+      asmrAudio.playPlasticCrinkle(0.68);
       pouchBridgeRef.current.pulsePoint.copy(e.point);
-      pouchBridgeRef.current.pulseImpulse = 0.65;
+      pouchBridgeRef.current.pulseImpulse = 0.62;
     }
     asmrAudio.triggerHaptic(10);
-    onCameraShake(target.tier === 0 ? 0.22 : 0.12);
+    onCameraShake(target.tier === 0 ? 0.2 : 0.11);
     recordShardCrush();
 
-    // 秘密「糖壳拼图」：累计碾碎 10 片碎片
     const crushCount =
       useGameStore.getState().collection['crispy-sweet-potato'].shardCrushCount;
     if (crushCount >= 10 && discoverSecret('csp-shape')) {
@@ -497,44 +577,57 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       onCameraShake(0.4);
     }
 
-    // Replace clicked shard with its newly broken smaller pieces
     const nextShards = [...shardsRef.current];
     nextShards.splice(idx, 1, ...children);
     shardsRef.current = nextShards;
     setShards(nextShards);
-    if (shattered) {
-      setCrustState('shattered', 0, nextShards.length);
-    } else {
-      setCrustState('cracking', integrityRef.current, nextShards.length);
-    }
+    appendCrumbs(crumbs);
 
-    if (dust.length > 0) {
-      dustRef.current = [...dustRef.current, ...dust].slice(-70);
-      setDustParticles([...dustRef.current]);
-    }
+    const phase = shattered ? 'shattered' : integrityRef.current <= 0.58 ? 'lifting' : 'cracking';
+    setCrustState(phase, shattered ? 0 : integrityRef.current, getTotalPieceCount(nextShards));
   };
 
-  /**
-   * Sweeping across the ceramic plate pushes & scatters fallen shards smoothly!
-   */
   const sweepShardsNear = (worldPt: THREE.Vector3, worldDelta: THREE.Vector3) => {
     const deltaLen = worldDelta.length();
     if (deltaLen < 0.005) return;
 
+    // Convert world sweep point/delta into local rotated group coordinates
+    const lx = worldPt.x * cosRot - worldPt.z * sinRot;
+    const lz = worldPt.x * sinRot + worldPt.z * cosRot;
+    const ldx = worldDelta.x * cosRot - worldDelta.z * sinRot;
+    const ldz = worldDelta.x * sinRot + worldDelta.z * cosRot;
+
     let touchedAny = false;
-    const sweepRadius = 0.72;
+    const sweepRadius = 0.68;
 
     for (const s of shardsRef.current) {
-      const dx = s.position.x - worldPt.x;
-      const dz = s.position.z - worldPt.z;
+      if (!s.released) continue;
+      const dx = s.position.x - lx;
+      const dz = s.position.z - lz;
       const dist = Math.sqrt(dx * dx + dz * dz);
       if (dist < sweepRadius) {
         const weight = 1 - dist / sweepRadius;
-        s.velocity.x += worldDelta.x * (16 * weight) + (dx / (dist + 0.05)) * 0.45 * weight;
-        s.velocity.z += worldDelta.z * (16 * weight) + (dz / (dist + 0.05)) * 0.45 * weight;
-        s.velocity.y = Math.max(s.velocity.y, 0.22 * weight);
-        s.angularVelocity.y += (Math.random() - 0.5) * 9 * weight;
+        s.velocity.x += ldx * (14 * weight) + (dx / (dist + 0.05)) * 0.35 * weight;
+        s.velocity.z += ldz * (14 * weight) + (dz / (dist + 0.05)) * 0.35 * weight;
+        s.velocity.y = Math.max(s.velocity.y, 0.16 * weight);
+        s.angularVelocity.y += (Math.random() - 0.5) * 7 * weight;
         s.settled = false;
+        touchedAny = true;
+      }
+    }
+
+    // Also sweep Tier 2 small chips & Tier 3 sugar crumbs cleanly!
+    for (const c of crumbsRef.current) {
+      if (!c.released) continue;
+      const dx = c.position.x - lx;
+      const dz = c.position.z - lz;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist < sweepRadius * 1.1) {
+        const weight = 1 - dist / (sweepRadius * 1.1);
+        c.velocity.x += ldx * (18 * weight) + (dx / (dist + 0.05)) * 0.42 * weight;
+        c.velocity.z += ldz * (18 * weight) + (dz / (dist + 0.05)) * 0.42 * weight;
+        c.velocity.y = Math.max(c.velocity.y, 0.2 * weight);
+        c.settled = false;
         touchedAny = true;
       }
     }
@@ -542,7 +635,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     if (touchedAny) {
       asmrAudio.playShardSweep(Math.min(1, deltaLen * 5));
       if (bagged) {
-        asmrAudio.playPlasticRub(Math.min(1, deltaLen * 6));
+        asmrAudio.playPlasticRub(Math.min(1, deltaLen * 5.5));
         pouchBridgeRef.current.active = true;
         pouchBridgeRef.current.worldPoint.copy(worldPt);
         pouchBridgeRef.current.pendingDrag.add(worldDelta);
@@ -551,20 +644,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   };
 
   const handleSweepPlaneDown = (e: ThreeEvent<PointerEvent>) => {
-    if (!shattered || interactionMode === 'orbit' || shardsRef.current.length === 0) return;
-    // Only capture sweep if pointer starts near shards on the plate (outside center potato)
-    const distFromCenter = Math.hypot(e.point.x, e.point.z);
-    if (distFromCenter > 2.65) return;
-
-    // Check if there is at least one shard within sweeping reach so empty background can still orbit!
-    const nearShard = shardsRef.current.some(
-      (s) => Math.hypot(s.position.x - e.point.x, s.position.z - e.point.z) < 0.85,
-    );
-    if (!nearShard) return;
+    if (!shattered || interactionMode === 'orbit') return;
+    if (shardsRef.current.length === 0 && crumbsRef.current.length === 0) return;
+    if (Math.hypot(e.point.x, e.point.z) > 2.15) return;
 
     e.stopPropagation();
     isSweepingRef.current = true;
     lastSweepPointRef.current.copy(e.point);
+    setActivelyPlaying(true);
     onInteractingChange(true);
   };
 
@@ -579,11 +666,10 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.045);
 
-    // 1. Intact / cracking outer wax shell deformation & sustained-hold cracking
+    // 1. Intact / Cracking / Lifting outer sugar shell deformation
     if (!shattered) {
       if (isPressingShellRef.current) {
         shellHoldAccumRef.current += dt;
-        // Holding firmly down continuously propagates extra cracks until the shell gives way!
         if (shellHoldAccumRef.current > 0.24) {
           shellHoldAccumRef.current = 0;
           const jitterUV = lastShellHitUVRef.current
@@ -601,43 +687,55 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       shellDeformer.step(dt, shellPhysics, isPressingShellRef.current);
     }
 
-    // 2. Fallen 3D sugar-glass shards physics: gravity, bounces, stacking, & STRICT world-space bag containment!
+    const gravity = -9.6;
+    const unbaggedMaxRadius = 2.05;
+
+    // 2. Tier 0 & Tier 1 Rigid-Body Shards (staggered wave release, full collision, piling & strict bag bounds!)
     if (shardsRef.current.length > 0) {
-      const gravity = -9.6;
-      const unbaggedMaxRadius = 2.05;
       const list = shardsRef.current;
 
       for (const s of list) {
+        if (!s.released) {
+          s.releaseDelay -= dt;
+          if (s.releaseDelay <= 0) {
+            s.released = true;
+          } else {
+            const mesh = shardMeshRefs.current.get(s.id);
+            if (mesh) mesh.visible = false;
+            continue;
+          }
+        }
+
         const mesh = shardMeshRefs.current.get(s.id);
         if (!mesh) continue;
+        mesh.visible = true;
 
         if (!s.settled) {
           s.velocity.y += gravity * dt;
           s.position.addScaledVector(s.velocity, dt);
 
-          // Keep shards outside the central sweet potato core footprint
+          // Push shards cleanly off central sweet potato core footprint
           const coreEllip =
             (s.position.x * s.position.x) / (0.98 * 0.98) +
             (s.position.z * s.position.z) / (0.56 * 0.56);
           if (coreEllip < 1.0 && s.position.y < 0.72) {
             const pushLen = Math.hypot(s.position.x, s.position.z) || 0.01;
-            const push = (1.0 - coreEllip) * 6.4 * dt;
+            const push = (1.0 - coreEllip) * 6.2 * dt;
             s.velocity.x += (s.position.x / pushLen) * push;
             s.velocity.z += (s.position.z / pushLen) * push;
           }
 
-          // Floor contact directly on BackFilm (or studio tabletop when unbagged)
-          const restY = BAG_FLOOR_Y + 0.015 * s.scale;
+          const restY = BAG_FLOOR_Y + (s.tier === 0 ? 0.018 : 0.013) * s.scale;
           if (s.position.y <= restY) {
             s.position.y = restY;
-            if (Math.abs(s.velocity.y) > 0.42) {
-              if (s.bounceCount < 3) {
-                asmrAudio.playShardBounce(s.scale * 0.55, Math.min(1, Math.abs(s.velocity.y) * 0.35));
+            if (Math.abs(s.velocity.y) > 0.38) {
+              if (s.bounceCount < 2) {
+                asmrAudio.playShardBounce(s.scale * 0.55, Math.min(1, Math.abs(s.velocity.y) * 0.34));
               }
-              s.velocity.y = -s.velocity.y * 0.25;
-              s.velocity.x *= 0.7;
-              s.velocity.z *= 0.7;
-              s.angularVelocity.multiplyScalar(0.55);
+              s.velocity.y = -s.velocity.y * 0.24;
+              s.velocity.x *= 0.68;
+              s.velocity.z *= 0.68;
+              s.angularVelocity.multiplyScalar(0.5);
               s.bounceCount++;
             } else {
               s.velocity.y = 0;
@@ -645,15 +743,13 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
               s.velocity.x *= drag;
               s.velocity.z *= drag;
               s.angularVelocity.multiplyScalar(Math.exp(-11.0 * dt));
-              // Settle thin curved sugar-glass shards naturally flat on the bag floor (NOT standing vertically!)
               s.rotation.x += (Math.PI * 0.5 - s.rotation.x) * Math.min(1, dt * 11);
               s.rotation.z += (0 - s.rotation.z) * Math.min(1, dt * 8);
             }
           }
 
-          // Strict world-space containment inside square plastic bag OR tabletop bounds when unbagged
           if (bagged) {
-            clampShardToBagWorld(s, true);
+            clampPointToBagWorld(s.position, s.velocity, Math.min(0.24, 0.17 * s.scale), true);
           } else {
             const rDist = Math.hypot(s.position.x, s.position.z);
             if (rDist > unbaggedMaxRadius) {
@@ -661,11 +757,6 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
               const nz = s.position.z / rDist;
               s.position.x = nx * unbaggedMaxRadius;
               s.position.z = nz * unbaggedMaxRadius;
-              const vn = s.velocity.x * nx + s.velocity.z * nz;
-              if (vn > 0) {
-                s.velocity.x -= 1.4 * vn * nx;
-                s.velocity.z -= 1.4 * vn * nz;
-              }
             }
           }
 
@@ -675,13 +766,15 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         }
       }
 
-      // Pairwise shard-to-shard collision & realistic piling/stacking inside the bag!
+      // Pairwise collision & realistic piling between released Tier 0 & Tier 1 shards!
       for (let i = 0; i < list.length; i++) {
         const a = list[i];
-        const ra = 0.13 * a.scale;
+        if (!a.released) continue;
+        const ra = (a.tier === 0 ? 0.16 : 0.12) * a.scale;
         for (let j = i + 1; j < list.length; j++) {
           const b = list[j];
-          const rb = 0.13 * b.scale;
+          if (!b.released) continue;
+          const rb = (b.tier === 0 ? 0.16 : 0.12) * b.scale;
           const minDist = ra + rb;
           const dx = b.position.x - a.position.x;
           const dy = b.position.y - a.position.y;
@@ -694,25 +787,26 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
             const ny = dy / dist;
             const nz = dz / dist;
 
-            const stackBiasY = Math.abs(ny) > 0.35 ? 0.35 : 0.12;
-            a.position.x -= nx * overlap * 0.45;
-            b.position.x += nx * overlap * 0.45;
-            a.position.z -= nz * overlap * 0.45;
-            b.position.z += nz * overlap * 0.45;
+            // Natural overlapping stacking (smaller shards can rest neatly atop large curved plates!)
+            const stackBiasY = Math.abs(ny) > 0.3 ? 0.34 : 0.14;
+            a.position.x -= nx * overlap * 0.42;
+            b.position.x += nx * overlap * 0.42;
+            a.position.z -= nz * overlap * 0.42;
+            b.position.z += nz * overlap * 0.42;
 
             if (b.position.y >= a.position.y) {
               b.position.y += overlap * stackBiasY;
-              if (b.velocity.y < 0) b.velocity.y *= -0.18;
+              if (b.velocity.y < 0) b.velocity.y *= -0.15;
             } else {
               a.position.y += overlap * stackBiasY;
-              if (a.velocity.y < 0) a.velocity.y *= -0.18;
+              if (a.velocity.y < 0) a.velocity.y *= -0.15;
             }
 
             const rvx = b.velocity.x - a.velocity.x;
             const rvz = b.velocity.z - a.velocity.z;
             const vn = rvx * nx + rvz * nz;
             if (vn < 0) {
-              const imp = -vn * 0.38;
+              const imp = -vn * 0.34;
               a.velocity.x -= nx * imp;
               a.velocity.z -= nz * imp;
               b.velocity.x += nx * imp;
@@ -724,14 +818,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         }
       }
 
-      // Post-collision strict re-clamp so pairwise pushes NEVER shove any shard outside the plastic bag!
       for (const s of list) {
-        if (bagged) clampShardToBagWorld(s, false);
+        if (!s.released) continue;
+        if (bagged) clampPointToBagWorld(s.position, s.velocity, Math.min(0.24, 0.17 * s.scale), false);
         const mesh = shardMeshRefs.current.get(s.id);
         if (!mesh) continue;
-        const restY = BAG_FLOOR_Y + 0.015 * s.scale;
+        const restY = BAG_FLOOR_Y + (s.tier === 0 ? 0.018 : 0.013) * s.scale;
         if (
-          s.position.y <= restY + 0.08 &&
+          s.position.y <= restY + 0.09 &&
           s.velocity.lengthSq() < 0.0008 &&
           s.angularVelocity.lengthSq() < 0.02
         ) {
@@ -742,51 +836,108 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       }
     }
 
-    // 3. Sparkling caramel sugar-dust particles (also strictly contained inside bag when bagged!)
-    if (dustRef.current.length > 0) {
-      let anyExpired = false;
-      for (const p of dustRef.current) {
-        p.life += dt;
-        if (p.life >= p.maxLife) {
-          anyExpired = true;
-          continue;
-        }
-        p.velocity.y -= 7.8 * dt;
-        p.position.addScaledVector(p.velocity, dt);
-        if (p.position.y < BAG_FLOOR_Y) {
-          p.position.y = BAG_FLOOR_Y;
-          p.velocity.y *= -0.2;
-          p.velocity.x *= 0.6;
-          p.velocity.z *= 0.6;
-        }
-        if (bagged) {
-          let wx = p.position.x * cosRot + p.position.z * sinRot;
-          let wz = -p.position.x * sinRot + p.position.z * cosRot;
-          wx = THREE.MathUtils.clamp(wx, -BAG_INNER_HALF_X + 0.08, BAG_INNER_HALF_X - 0.08);
-          wz = THREE.MathUtils.clamp(wz, -BAG_INNER_HALF_Z + 0.08, BAG_INNER_HALF_Z - 0.08);
-          p.position.x = wx * cosRot - wz * sinRot;
-          p.position.z = wx * sinRot + wz * cosRot;
-          p.position.y = Math.min(p.position.y, 0.58);
+    // 3. Tier 2 (Small Thin Chips) & Tier 3 (Fine Sugar Crumbs) Lightweight Tiered Physics + InstancedMesh Update
+    const crumbs = crumbsRef.current;
+    const m2 = tier2MeshRef.current;
+    const m3 = tier3MeshRef.current;
+    if (crumbs.length > 0 && m2 && m3) {
+      let idx2 = 0;
+      let idx3 = 0;
+      let anyMoved2 = false;
+      let anyMoved3 = false;
+
+      for (const c of crumbs) {
+        if (!c.released) {
+          c.releaseDelay -= dt;
+          if (c.releaseDelay <= 0) {
+            c.released = true;
+          } else {
+            continue;
+          }
         }
 
-        const mesh = dustMeshRefs.current.get(p.id);
-        if (mesh) {
-          mesh.position.copy(p.position);
-          const fade = Math.max(0, 1 - p.life / p.maxLife);
-          mesh.scale.setScalar(p.size * fade * 15);
+        if (!c.settled) {
+          c.velocity.y += gravity * dt;
+          c.position.addScaledVector(c.velocity, dt);
+
+          const coreEllip =
+            (c.position.x * c.position.x) / (0.96 * 0.96) +
+            (c.position.z * c.position.z) / (0.54 * 0.54);
+          if (coreEllip < 1.0 && c.position.y < 0.68) {
+            const pushLen = Math.hypot(c.position.x, c.position.z) || 0.01;
+            const push = (1.0 - coreEllip) * 5.8 * dt;
+            c.velocity.x += (c.position.x / pushLen) * push;
+            c.velocity.z += (c.position.z / pushLen) * push;
+          }
+
+          const floorY = BAG_FLOOR_Y + (c.tier === 2 ? 0.009 : 0.006);
+          if (c.position.y <= floorY) {
+            c.position.y = floorY;
+            if (Math.abs(c.velocity.y) > 0.35) {
+              c.velocity.y = -c.velocity.y * 0.2;
+              c.velocity.x *= 0.62;
+              c.velocity.z *= 0.62;
+              c.angularVelocity.multiplyScalar(0.45);
+            } else {
+              c.velocity.y = 0;
+              const drag = Math.exp(-8.5 * dt);
+              c.velocity.x *= drag;
+              c.velocity.z *= drag;
+              c.angularVelocity.multiplyScalar(Math.exp(-12.0 * dt));
+              if (c.tier === 2) {
+                c.rotation.x += (Math.PI * 0.5 - c.rotation.x) * Math.min(1, dt * 12);
+                c.rotation.z += (0 - c.rotation.z) * Math.min(1, dt * 9);
+              }
+            }
+          }
+
+          if (bagged) {
+            clampPointToBagWorld(c.position, c.velocity, c.tier === 2 ? 0.075 : 0.035, true);
+          }
+
+          c.rotation.x += c.angularVelocity.x * dt;
+          c.rotation.y += c.angularVelocity.y * dt;
+          c.rotation.z += c.angularVelocity.z * dt;
+
+          if (c.position.y <= floorY + 0.01 && c.velocity.lengthSq() < 0.0005) {
+            c.settled = true;
+          }
+          if (c.tier === 2) anyMoved2 = true;
+          else anyMoved3 = true;
+        }
+
+        dummyObj.position.copy(c.position);
+        dummyObj.rotation.copy(c.rotation);
+        dummyObj.scale.copy(c.scale);
+        dummyObj.updateMatrix();
+
+        if (c.tier === 2 && idx2 < MAX_TIER2_INSTANCES) {
+          m2.setMatrixAt(idx2, dummyObj.matrix);
+          m2.setColorAt(idx2, c.color);
+          idx2++;
+        } else if (c.tier === 3 && idx3 < MAX_TIER3_INSTANCES) {
+          m3.setMatrixAt(idx3, dummyObj.matrix);
+          m3.setColorAt(idx3, c.color);
+          idx3++;
         }
       }
 
-      if (anyExpired) {
-        dustRef.current = dustRef.current.filter((p) => p.life < p.maxLife);
-        setDustParticles([...dustRef.current]);
+      if (m2.count !== idx2 || anyMoved2) {
+        m2.count = idx2;
+        m2.instanceMatrix.needsUpdate = true;
+        if (m2.instanceColor) m2.instanceColor.needsUpdate = true;
+      }
+      if (m3.count !== idx3 || anyMoved3) {
+        m3.count = idx3;
+        m3.instanceMatrix.needsUpdate = true;
+        if (m3.instanceColor) m3.instanceColor.needsUpdate = true;
       }
     }
   });
 
   return (
     <group>
-      {/* Layer 1: Outer Thin Translucent Amber Sugar-Glass Shell (between inner yam & FrontFilm!) */}
+      {/* Intact / Cracking / Lifting Outer Translucent Amber Sugar-Glass Shell */}
       {!shattered && (
         <mesh
           ref={shellMeshRef}
@@ -798,8 +949,11 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         >
           <meshPhysicalMaterial
             map={crackCanvas.colorTexture}
+            color={shellTintColor}
+            emissive={shellEmissiveColor}
+            emissiveIntensity={variant.shellEmissive ? 0.22 : 0}
             bumpMap={crackCanvas.bumpTexture}
-            bumpScale={0.055}
+            bumpScale={0.058}
             roughness={0.05}
             metalness={0.0}
             ior={1.54}
@@ -814,8 +968,8 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         </mesh>
       )}
 
-      {/* Invisible interior sweep receiver when shards are scattered */}
-      {shattered && shards.length > 0 && (
+      {/* Interior floor sweep plane for sweeping shards & fine sugar crumbs */}
+      {shattered && (
         <mesh
           rotation={[-Math.PI / 2, 0, 0]}
           position={[0, BAG_FLOOR_Y + 0.01, 0]}
@@ -827,7 +981,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         </mesh>
       )}
 
-      {/* Layer 2: Interactive Thin Translucent Amber Sugar-Glass Shards strictly inside the bag */}
+      {/* Tier 0 (Large Curved Shell Plates) & Tier 1 (Medium Irregular Shards): Full Collision & Secondary Crush */}
       {shards.map((shard) => (
         <mesh
           key={shard.id}
@@ -839,15 +993,16 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           position={shard.position}
           rotation={shard.rotation}
           scale={shard.scale}
+          visible={shard.released}
           castShadow
           receiveShadow
           renderOrder={5}
           onPointerDown={(e) => handleShardPointerDown(shard.id, e)}
         >
           <meshPhysicalMaterial
-            color={shard.color}
-            emissive={shard.color}
-            emissiveIntensity={0.18}
+            color={tintShardColor(shard.color)}
+            emissive={tintShardColor(shard.color)}
+            emissiveIntensity={0.16}
             roughness={0.04}
             metalness={0.0}
             ior={1.54}
@@ -856,32 +1011,64 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
             clearcoatRoughness={0.02}
             envMapIntensity={2.5}
             transparent
-            opacity={0.56}
+            opacity={shard.opacity}
             depthWrite={false}
             side={THREE.DoubleSide}
           />
         </mesh>
       ))}
 
-      {/* Layer 3: Sparkling caramel micro-dust bursts */}
-      {dustParticles.map((p) => (
-        <mesh
-          key={p.id}
-          ref={(el) => {
-            if (el) dustMeshRefs.current.set(p.id, el);
-            else dustMeshRefs.current.delete(p.id);
-          }}
-          position={p.position}
-        >
-          <dodecahedronGeometry args={[0.04, 0]} />
-          <meshStandardMaterial
-            color="#FFE5AE"
-            emissive="#F4AE4A"
-            emissiveIntensity={0.28}
-            roughness={0.25}
-          />
-        </mesh>
-      ))}
+      {/* Tier 2: Small Thin Translucent Amber Chips (Single InstancedMesh Draw Call!) */}
+      <instancedMesh
+        ref={tier2MeshRef}
+        args={[smallChipGeo, undefined, MAX_TIER2_INSTANCES]}
+        count={0}
+        frustumCulled={false}
+        raycast={() => null}
+        renderOrder={5}
+      >
+        <meshPhysicalMaterial
+          color="#FFFFFF"
+          emissive="#A84208"
+          emissiveIntensity={0.18}
+          roughness={0.05}
+          metalness={0.0}
+          ior={1.54}
+          clearcoat={1.0}
+          clearcoatRoughness={0.03}
+          envMapIntensity={2.4}
+          transparent
+          opacity={0.68}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </instancedMesh>
+
+      {/* Tier 3: Fine Crystalline Sugar Crumbs Filling Bag Floor (Single InstancedMesh Draw Call!) */}
+      <instancedMesh
+        ref={tier3MeshRef}
+        args={[sugarCrumbGeo, undefined, MAX_TIER3_INSTANCES]}
+        count={0}
+        frustumCulled={false}
+        raycast={() => null}
+        renderOrder={5}
+      >
+        <meshPhysicalMaterial
+          color="#FFFFFF"
+          emissive="#B8520E"
+          emissiveIntensity={0.22}
+          roughness={0.1}
+          metalness={0.0}
+          ior={1.52}
+          clearcoat={0.95}
+          clearcoatRoughness={0.04}
+          envMapIntensity={2.2}
+          transparent
+          opacity={0.82}
+          depthWrite={false}
+        />
+      </instancedMesh>
+
       {/* Dev-only Shard Collision & Bag Chamber Bounds Inspector (never ships to production!) */}
       {import.meta.env.DEV && shardInspect && (
         <group rotation={[0, -potatoRotY, 0]} position={[0, 0.3, 0]}>
