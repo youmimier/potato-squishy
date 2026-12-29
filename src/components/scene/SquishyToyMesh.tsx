@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { SoftBodyDeformer } from '../../engine/softBodyDeformer';
@@ -9,12 +9,14 @@ import {
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
+import { SECRET_MAP, getHiddenSecret, getRegularSecrets } from '../../data/secrets';
 import {
   SurpriseBurstRequest,
   SurpriseParticleSystem,
   ToyKawaiiFace,
   WarmButterPatAccent,
 } from './TactileSurprises';
+import { SecretReveals } from './SecretReveals';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
 
 interface SquishyToyMeshProps {
@@ -42,6 +44,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const resetSignal = useGameStore((s) => s.resetSignal);
   const recordSquish = useGameStore((s) => s.recordSquish);
   const markInteracted = useGameStore((s) => s.markInteracted);
+  const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
+  const discoverSecret = useGameStore((s) => s.discoverSecret);
+  const crustPhase = useGameStore((s) => s.crustPhase);
 
   const toyDef = TOY_MAP[toyId];
 
@@ -52,6 +57,75 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const burstQueueRef = useRef<SurpriseBurstRequest[]>([]);
   const burstSeqRef = useRef(1);
   const lastSurpriseTimeRef = useRef(0);
+
+  // ==================== V2 秘密系统状态 ====================
+  const slowMoRef = useRef(0);
+  const revealShakeRef = useRef(0);
+  const hopYRef = useRef(0);
+  const hopVelRef = useRef(0);
+  const [cutActive, setCutActive] = useState(false);
+  const cutTimerRef = useRef<number | null>(null);
+
+  // 手势识别
+  const pointerDownTimeRef = useRef(0);
+  const dragDistanceRef = useRef(0);
+  const swipeDxRef = useRef(0);
+  const swipeDyRef = useRef(0);
+  const lastDragDirRef = useRef(new THREE.Vector3());
+  const reversalCountRef = useRef(0);
+  const lastReversalTimeRef = useRef(0);
+
+  const triggerSecret = useCallback(
+    (
+      secretId: string,
+      burst?: {
+        kind: SurpriseBurstRequest['kind'];
+        origin: THREE.Vector3;
+        normal: THREE.Vector3;
+      },
+    ) => {
+      const def = SECRET_MAP[secretId];
+      if (!def) return;
+      const isNew = discoverSecret(secretId);
+      if (!isNew) return;
+
+      // 发现演出：慢镜头 + 轻震 + 专属音效 + 粒子
+      slowMoRef.current = 0.55;
+      revealShakeRef.current = 0.55;
+      asmrAudio.playSecretReveal(def.kind);
+      asmrAudio.triggerHaptic([14, 26, 20]);
+
+      if (burst) {
+        burstQueueRef.current.push({
+          id: burstSeqRef.current++,
+          kind: burst.kind,
+          origin: burst.origin.clone(),
+          normal: burst.normal.clone(),
+          intensity: 1,
+        });
+      }
+
+      // 切面类秘密：短暂展示切面
+      if (secretId === 'pyc-core' || secretId === 'pj-peel') {
+        setCutActive(true);
+        if (cutTimerRef.current) window.clearTimeout(cutTimerRef.current);
+        cutTimerRef.current = window.setTimeout(() => setCutActive(false), 4200);
+      }
+
+      // 摇晃脱模：整颗果冻弹起
+      if (secretId === 'pj-shape') {
+        deformer.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 2.6);
+        hopVelRef.current = 2.4;
+      }
+    },
+    [deformer, discoverSecret],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (cutTimerRef.current) window.clearTimeout(cutTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -65,6 +139,10 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   useEffect(() => {
     entranceScaleRef.current = 0.84;
     burstQueueRef.current = [];
+    slowMoRef.current = 0;
+    hopYRef.current = 0;
+    hopVelRef.current = 0;
+    setCutActive(false);
     deformer.reset(true);
   }, [deformer, resetSignal]);
 
@@ -157,6 +235,35 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       pendingDragDeltaWorldRef.current.set(0, 0, 0);
       onToyDragStateChange(false);
 
+      // ==================== 快速划动手势：剥 / 抹平 / 切开 ====================
+      const duration = (performance.now() - pointerDownTimeRef.current) / 1000;
+      const dx = swipeDxRef.current;
+      const dy = swipeDyRef.current;
+      const isFastSwipe = duration < 0.6 && dragDistanceRef.current > 0.8;
+      const isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.15;
+      const origin = localHitPointRef.current.clone();
+      const normal = localHitNormalRef.current.clone();
+
+      if (isFastSwipe) {
+        if (isHorizontal) {
+          if (toyId === 'roasted-sweet-potato' && !discoveredSecrets['rsp-peel']) {
+            asmrAudio.playPeel();
+            triggerSecret('rsp-peel', { kind: 'honey', origin, normal });
+          } else if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-peel']) {
+            asmrAudio.playPeel();
+            triggerSecret('pyc-peel', { kind: 'bubble', origin, normal });
+          }
+        } else {
+          if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-core']) {
+            asmrAudio.playSlice();
+            triggerSecret('pyc-core', { kind: 'bubble', origin, normal });
+          } else if (toyId === 'peach-jelly' && !discoveredSecrets['pj-peel']) {
+            asmrAudio.playSlice();
+            triggerSecret('pj-peel', { kind: 'droplet', origin, normal });
+          }
+        }
+      }
+
       const releaseEnergy = deformer.applyReleaseBounce(physics);
       const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
       asmrAudio.playRelease(soundMat, Math.max(0.24, releaseEnergy));
@@ -177,6 +284,26 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         const delta = scratchIntersect.clone().sub(lastWorldDragPointRef.current);
         if (delta.length() < 1.25) {
           pendingDragDeltaWorldRef.current.add(delta);
+
+          // 手势统计：累计拖动距离、方向、左右甩动反转次数
+          const len = delta.length();
+          if (len > 0.004) {
+            dragDistanceRef.current += len;
+            swipeDxRef.current += delta.x;
+            swipeDyRef.current += delta.y;
+
+            const dir = delta.clone().normalize();
+            if (lastDragDirRef.current.lengthSq() > 0.5) {
+              const dot = dir.dot(lastDragDirRef.current);
+              if (dot < -0.25) {
+                const now = performance.now();
+                reversalCountRef.current =
+                  now - lastReversalTimeRef.current < 700 ? reversalCountRef.current + 1 : 1;
+                lastReversalTimeRef.current = now;
+              }
+            }
+            lastDragDirRef.current.copy(dir);
+          }
         }
         lastWorldDragPointRef.current.copy(scratchIntersect);
       }
@@ -191,7 +318,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       window.removeEventListener('pointermove', handleWindowPointerMove);
       onToyDragStateChange(false);
     };
-  }, [camera, deformer, gl, onToyDragStateChange, physics, scratchIntersect, scratchNdc, scratchRaycaster, toyDef.materialKind, toyId]);
+  }, [camera, deformer, discoveredSecrets, gl, onToyDragStateChange, physics, scratchIntersect, scratchNdc, scratchRaycaster, toyDef.materialKind, toyId, triggerSecret]);
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (interactionMode === 'orbit' || coveredByCrust) return;
@@ -206,6 +333,12 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     isHoldingRef.current = true;
     activePointerIdRef.current = e.pointerId;
     holdTimeRef.current = 0;
+    pointerDownTimeRef.current = performance.now();
+    dragDistanceRef.current = 0;
+    swipeDxRef.current = 0;
+    swipeDyRef.current = 0;
+    reversalCountRef.current = 0;
+    lastDragDirRef.current.set(0, 0, 0);
     onToyDragStateChange(true);
 
     const localPoint = mesh.worldToLocal(e.point.clone());
@@ -231,6 +364,25 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     asmrAudio.triggerHaptic(toyId === 'peach-jelly' ? 12 : 8);
     recordSquish(toyId);
 
+    // ==================== 轻点类秘密：戳破爆珠 / 隐藏彩蛋 ====================
+    const regular = getRegularSecrets(toyId);
+    const allRegularDiscovered = regular.every((s) => Boolean(discoveredSecrets[s.id]));
+    const hidden = getHiddenSecret(toyId);
+
+    if (toyId === 'peach-jelly' && discoveredSecrets['pj-peel'] && !discoveredSecrets['pj-core']) {
+      triggerSecret('pj-core', {
+        kind: 'droplet',
+        origin: localPoint.clone(),
+        normal: localNormal.clone(),
+      });
+    } else if (hidden && allRegularDiscovered && !discoveredSecrets[hidden.id]) {
+      triggerSecret(hidden.id, {
+        kind: 'bubble',
+        origin: localPoint.clone(),
+        normal: localNormal.clone(),
+      });
+    }
+
     // Peach jelly flicks sparkling dewdrops on snappy taps!
     if (toyId === 'peach-jelly') {
       emitMaterialSurprise(localPoint, localNormal, 0.85, 220);
@@ -238,7 +390,13 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   };
 
   useFrame((_, rawDelta) => {
-    const dt = Math.min(rawDelta, 0.05);
+    const rawDt = Math.min(rawDelta, 0.05);
+    let dt = rawDt;
+    // 秘密发现慢镜头
+    if (slowMoRef.current > 0) {
+      slowMoRef.current = Math.max(0, slowMoRef.current - rawDt);
+      dt = rawDt * 0.35;
+    }
     const mesh = meshRef.current;
     const group = groupRef.current;
     if (!mesh || !group) return;
@@ -250,6 +408,65 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     if (isHoldingRef.current) {
       holdTimeRef.current += dt;
+
+      // ==================== 长按 / 揉搓 / 摇晃类秘密 ====================
+      const lp = localHitPointRef.current;
+      if (holdTimeRef.current > 1.05) {
+        if (toyId === 'roasted-sweet-potato' && !discoveredSecrets['rsp-core']) {
+          if (Math.hypot(lp.x, lp.z) < 0.8 && lp.y > 0.3) {
+            triggerSecret('rsp-core', {
+              kind: 'honey',
+              origin: lp.clone(),
+              normal: localHitNormalRef.current.clone(),
+            });
+          }
+        } else if (
+          toyId === 'crispy-sweet-potato' &&
+          crustPhase === 'shattered' &&
+          !discoveredSecrets['csp-core']
+        ) {
+          if (Math.hypot(lp.x, lp.z) < 0.85 && lp.y > 0.25) {
+            triggerSecret('csp-core', {
+              kind: 'honey',
+              origin: lp.clone(),
+              normal: localHitNormalRef.current.clone(),
+            });
+          }
+        } else if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-shape']) {
+          if (lp.y > 0.9) {
+            triggerSecret('pyc-shape', {
+              kind: 'bubble',
+              origin: lp.clone(),
+              normal: localHitNormalRef.current.clone(),
+            });
+          }
+        }
+      }
+
+      if (
+        toyId === 'roasted-sweet-potato' &&
+        !discoveredSecrets['rsp-shape'] &&
+        dragDistanceRef.current > 4.2
+      ) {
+        triggerSecret('rsp-shape', {
+          kind: 'steam',
+          origin: lp.clone(),
+          normal: localHitNormalRef.current.clone(),
+        });
+      }
+
+      if (
+        toyId === 'peach-jelly' &&
+        !discoveredSecrets['pj-shape'] &&
+        reversalCountRef.current >= 4
+      ) {
+        reversalCountRef.current = 0;
+        triggerSecret('pj-shape', {
+          kind: 'droplet',
+          origin: new THREE.Vector3(0, 0.8, 0.4),
+          normal: new THREE.Vector3(0, 1, 0),
+        });
+      }
 
       scratchLocalDelta.copy(pendingDragDeltaWorldRef.current);
       if (scratchLocalDelta.lengthSq() > 1e-8) {
@@ -305,6 +522,28 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         entranceScaleRef.current * (1 - breath * 0.52),
         entranceScaleRef.current * (1 + breath * 0.42),
       );
+    }
+
+    // 秘密发现轻震 + 摇晃脱模弹跳
+    if (hopVelRef.current !== 0 || hopYRef.current > 0) {
+      hopVelRef.current -= 9.5 * rawDt;
+      hopYRef.current += hopVelRef.current * rawDt;
+      if (hopYRef.current <= 0) {
+        hopYRef.current = 0;
+        hopVelRef.current = 0;
+      }
+    }
+    if (revealShakeRef.current > 0.002) {
+      const mag = revealShakeRef.current * 0.045;
+      group.position.set(
+        (Math.random() - 0.5) * mag,
+        hopYRef.current + (Math.random() - 0.5) * mag,
+        (Math.random() - 0.5) * mag,
+      );
+      revealShakeRef.current *= Math.exp(-11 * rawDt);
+    } else {
+      group.position.set(0, hopYRef.current, 0);
+      revealShakeRef.current = 0;
     }
   });
 
@@ -394,7 +633,17 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       {/* Bespoke surface-tracked miniature craft accents */}
       {toyId === 'roasted-sweet-potato' && <WarmButterPatAccent deformer={deformer} />}
       {toyId === 'peach-jelly' && <PeachLeafAccent deformer={deformer} />}
-      {toyId === 'purple-yam-cream' && <CreamPearlAccents deformer={deformer} />}
+      {toyId === 'purple-yam-cream' && (
+        <CreamPearlAccents deformer={deformer} smile={Boolean(discoveredSecrets['pyc-hidden'])} />
+      )}
+
+      {/* V2 秘密揭示物：剥开的薯肉 / 流心蜜 / 切面 / 奶油花 / 爱心彩蛋 */}
+      <SecretReveals
+        toyId={toyId}
+        deformer={deformer}
+        discovered={discoveredSecrets}
+        cutActive={cutActive}
+      />
 
       {/* Physics-driven real-time tactile surprise particles */}
       <SurpriseParticleSystem burstQueueRef={burstQueueRef} />
@@ -453,7 +702,10 @@ const PeachLeafAccent: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer })
 /**
  * Tiny dainty pearl-sugar accents glued to live purple yam cream vertices.
  */
-const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
+const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer; smile?: boolean }> = ({
+  deformer,
+  smile = false,
+}) => {
   const pearlSpecs = useMemo(
     () => [
       { pos: new THREE.Vector3(0.52, 0.92, 0.48), r: 0.045, color: '#FFF8EE' },
@@ -461,6 +713,18 @@ const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer 
       { pos: new THREE.Vector3(0.18, 1.18, 0.42), r: 0.042, color: '#F7E3B5' },
       { pos: new THREE.Vector3(-0.32, 1.12, -0.34), r: 0.036, color: '#FFF8EE' },
       { pos: new THREE.Vector3(0.44, 0.76, -0.42), r: 0.04, color: '#E8D7F7' },
+    ],
+    [],
+  );
+
+  // 隐藏彩蛋「糖珠笑脸」：五颗糖珠排成眼睛 + 微笑弧线
+  const smileTargets = useMemo(
+    () => [
+      new THREE.Vector3(-0.24, 0.92, 0.82),
+      new THREE.Vector3(0.24, 0.92, 0.82),
+      new THREE.Vector3(-0.16, 0.72, 0.88),
+      new THREE.Vector3(0.0, 0.66, 0.9),
+      new THREE.Vector3(0.16, 0.72, 0.88),
     ],
     [],
   );
@@ -473,13 +737,18 @@ const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer 
   const livePos = useMemo(() => new THREE.Vector3(), []);
   const liveNorm = useMemo(() => new THREE.Vector3(), []);
 
-  useFrame(() => {
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
     for (let i = 0; i < pearlSpecs.length; i++) {
       const m = meshRefs.current[i];
       if (!m) continue;
-      deformer.getLiveVertexPosition(anchorIndices[i], livePos);
-      deformer.getLiveVertexNormal(anchorIndices[i], liveNorm);
-      m.position.copy(livePos).addScaledVector(liveNorm, pearlSpecs[i].r * 0.55);
+      if (smile) {
+        m.position.lerp(smileTargets[i], Math.min(1, dt * 6));
+      } else {
+        deformer.getLiveVertexPosition(anchorIndices[i], livePos);
+        deformer.getLiveVertexNormal(anchorIndices[i], liveNorm);
+        m.position.copy(livePos).addScaledVector(liveNorm, pearlSpecs[i].r * 0.55);
+      }
     }
   });
 

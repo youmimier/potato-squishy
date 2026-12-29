@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { TOY_MAP, TOYS } from '../data/toys';
+import { SECRET_MAP } from '../data/secrets';
 import type {
   CrustPhase,
   ToyCollectionRecord,
   ToyId,
   ToyPhysicsParams,
 } from '../types/toy';
+import type { SecretDiscovery } from '../types/secret';
 
 export type InteractionMode = 'squish' | 'orbit';
 
@@ -19,6 +21,15 @@ interface GameState {
 
   /** Collection & usage stats */
   collection: Record<ToyId, ToyCollectionRecord>;
+
+  /** V2 秘密系统：已发现的秘密（secretId -> ISO 时间） */
+  discoveredSecrets: Record<string, string>;
+  /** 最近一次秘密发现（用于弹出发现卡片，不持久化） */
+  lastSecretDiscovery: SecretDiscovery | null;
+  /** 研究所经验 */
+  exp: number;
+  /** 是否显示秘密提示胶囊 */
+  secretHintsEnabled: boolean;
 
   /** Audio settings */
   sfxVolume: number;
@@ -46,6 +57,11 @@ interface GameState {
   recordSquish: (id: ToyId) => void;
   recordCrustCrack: () => void;
   recordShardCrush: () => void;
+
+  /** 发现一个秘密；若为首次发现返回 true */
+  discoverSecret: (secretId: string) => boolean;
+  clearSecretDiscovery: () => void;
+  toggleSecretHints: () => void;
 
   setCrustState: (phase: CrustPhase, integrity: number, remainingShards: number) => void;
   triggerRestore: () => void;
@@ -108,6 +124,11 @@ export const useGameStore = create<GameState>()(
       physicsOverrides: createInitialOverrides(),
       collection: createInitialCollection(),
 
+      discoveredSecrets: {},
+      lastSecretDiscovery: null,
+      exp: 0,
+      secretHintsEnabled: true,
+
       sfxVolume: 0.82,
       muted: false,
       ambienceEnabled: false,
@@ -130,6 +151,7 @@ export const useGameStore = create<GameState>()(
           remainingShards: 0,
           resetSignal: state.resetSignal + 1,
           cabinetOpen: false,
+          lastSecretDiscovery: null,
         })),
 
       cycleToy: (direction = 1) => {
@@ -212,6 +234,27 @@ export const useGameStore = create<GameState>()(
           },
         })),
 
+      discoverSecret: (secretId) => {
+        const state = get();
+        if (state.discoveredSecrets[secretId]) return false;
+        const def = SECRET_MAP[secretId];
+        if (!def) return false;
+        set({
+          discoveredSecrets: {
+            ...state.discoveredSecrets,
+            [secretId]: new Date().toISOString(),
+          },
+          lastSecretDiscovery: { secretId, discoveredAt: Date.now() },
+          exp: state.exp + def.reward.exp,
+        });
+        return true;
+      },
+
+      clearSecretDiscovery: () => set({ lastSecretDiscovery: null }),
+
+      toggleSecretHints: () =>
+        set((state) => ({ secretHintsEnabled: !state.secretHintsEnabled })),
+
       setCrustState: (crustPhase, crustIntegrity, remainingShards) =>
         set({ crustPhase, crustIntegrity, remainingShards }),
 
@@ -247,10 +290,15 @@ export const useGameStore = create<GameState>()(
     }),
     {
       name: 'sweet-potato-club-v2',
+      version: 2,
+      migrate: (persistedState) => persistedState as GameState,
       partialize: (state) => ({
         currentToyId: state.currentToyId,
         physicsOverrides: state.physicsOverrides,
         collection: state.collection,
+        discoveredSecrets: state.discoveredSecrets,
+        exp: state.exp,
+        secretHintsEnabled: state.secretHintsEnabled,
         sfxVolume: state.sfxVolume,
         muted: state.muted,
         ambienceEnabled: state.ambienceEnabled,

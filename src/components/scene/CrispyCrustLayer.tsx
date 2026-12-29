@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ThreeEvent, useFrame } from '@react-three/fiber';
+import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { SoftBodyDeformer } from '../../engine/softBodyDeformer';
 import { createCrispyShellGeometry } from '../../engine/proceduralGeometries';
 import {
@@ -43,12 +43,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   onInteractingChange,
 }) => {
   const interactionMode = useGameStore((s) => s.interactionMode);
+  const { camera, gl } = useThree();
   const resetSignal = useGameStore((s) => s.resetSignal);
   const setCrustState = useGameStore((s) => s.setCrustState);
   const recordCrustCrack = useGameStore((s) => s.recordCrustCrack);
   const recordShardCrush = useGameStore((s) => s.recordShardCrush);
   const recordSquish = useGameStore((s) => s.recordSquish);
   const markInteracted = useGameStore((s) => s.markInteracted);
+  const discoverSecret = useGameStore((s) => s.discoverSecret);
 
   const shellMeshRef = useRef<THREE.Mesh>(null);
   const shellGeo = useMemo(() => createCrispyShellGeometry(), []);
@@ -78,6 +80,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   // Sweeping shards across ceramic plate
   const isSweepingRef = useRef(false);
   const lastSweepPointRef = useRef(new THREE.Vector3());
+
+  // 剥壳手势识别（横向快速划过蜡壳）
+  const shellDownTimeRef = useRef(0);
+  const shellDragDistRef = useRef(0);
+  const shellSwipeDxRef = useRef(0);
+  const shellSwipeDyRef = useRef(0);
+  const shellLastWorldRef = useRef(new THREE.Vector3());
+  const shellActivePointerRef = useRef<number | null>(null);
 
   // Stiffer physics profile specifically for the outer wax shell before it breaks
   const shellPhysics = useMemo<ToyPhysicsParams>(
@@ -117,25 +127,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     setCrustState('intact', 1, 0);
   }, [resetSignal, crackCanvas, shellDeformer, setCrustState]);
 
-  // Global release listener for shell press & plate sweep
-  useEffect(() => {
-    const onUp = () => {
-      if (isPressingShellRef.current || isSweepingRef.current) {
-        isPressingShellRef.current = false;
-        isSweepingRef.current = false;
-        onInteractingChange(false);
-      }
-    };
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    return () => {
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      onInteractingChange(false);
-    };
-  }, [onInteractingChange]);
-
-  const triggerShatter = (impactWorld: THREE.Vector3) => {
+  const triggerShatter = (impactWorld: THREE.Vector3, fromPeel = false) => {
     setShattered(true);
     isPressingShellRef.current = false;
     onInteractingChange(false);
@@ -154,7 +146,135 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     onCameraShake(1.0);
     onCoreShatterImpulse();
     recordCrustCrack();
+
+    // 隐藏彩蛋「金箔碎片」：一次剥壳直接把整颗壳掀碎
+    if (fromPeel && discoverSecret('csp-hidden')) {
+      asmrAudio.playSecretReveal('hidden');
+      asmrAudio.triggerHaptic([14, 26, 20]);
+      onCameraShake(0.5);
+      const goldDust = spawnShatterDust(impactWorld, 18);
+      dustRef.current = [...dustRef.current, ...goldDust].slice(-90);
+      setDustParticles([...dustRef.current]);
+    }
   };
+
+  /**
+   * 剥壳：横向快速划过蜡壳，整片掀起一块大脆壳并大幅降低完整度。
+   * 若这一下直接把壳掀碎，则触发隐藏彩蛋「金箔碎片」。
+   */
+  const triggerPeel = (worldPt: THREE.Vector3) => {
+    if (shattered) return;
+
+    const isNew = discoverSecret('csp-peel');
+    if (isNew) {
+      asmrAudio.playSecretReveal('peel');
+      asmrAudio.triggerHaptic([14, 26, 20]);
+      onCameraShake(0.45);
+    }
+    asmrAudio.playPeel();
+
+    // 在受击点生成一片大号蜡壳碎片，向外掀起
+    const peeled: CrispyShardData = {
+      id: Math.floor(Math.random() * 1e9),
+      position: worldPt.clone().add(new THREE.Vector3(0, 0.12, 0)),
+      velocity: new THREE.Vector3(
+        (Math.random() - 0.5) * 1.4,
+        1.9 + Math.random() * 0.6,
+        1.1 + Math.random() * 0.7,
+      ),
+      rotation: new THREE.Euler(Math.random() * 2, Math.random() * 2, Math.random() * 2),
+      angularVelocity: new THREE.Vector3(
+        (Math.random() - 0.5) * 8,
+        (Math.random() - 0.5) * 8,
+        (Math.random() - 0.5) * 8,
+      ),
+      scale: 1.55,
+      tier: 0,
+      variant: Math.floor(Math.random() * 6),
+      color: '#F2AF52',
+      settled: false,
+      bounceCount: 0,
+    };
+    const nextShards = [...shardsRef.current, peeled];
+    shardsRef.current = nextShards;
+    setShards(nextShards);
+
+    // 裂纹 + 大幅损伤
+    const uv = lastShellHitUVRef.current;
+    crackCanvas.addCrackAtUV(uv.x, uv.y, 1.0, 0.6);
+    shellDeformer.applyTapImpulse(
+      lastShellHitLocalRef.current,
+      lastShellNormalLocalRef.current,
+      1.0,
+      shellPhysics,
+    );
+    integrityRef.current = Math.max(0, integrityRef.current - 0.42);
+
+    if (integrityRef.current <= 0.01) {
+      triggerShatter(worldPt, true);
+    } else {
+      setCrustState('cracking', integrityRef.current, nextShards.length);
+      asmrAudio.playCrustCrack(0.9);
+      recordCrustCrack();
+    }
+  };
+
+  // Global release listener for shell press, peel swipe & plate sweep
+  useEffect(() => {
+    const onMove = (ev: PointerEvent) => {
+      if (!isPressingShellRef.current) return;
+      if (shellActivePointerRef.current !== null && ev.pointerId !== shellActivePointerRef.current) {
+        return;
+      }
+      const rect = gl.domElement.getBoundingClientRect();
+      const ndcX = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+      const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -lastShellHitWorldRef.current.z);
+      const hit = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(plane, hit)) {
+        const delta = hit.clone().sub(shellLastWorldRef.current);
+        if (delta.length() < 1.25) {
+          shellDragDistRef.current += delta.length();
+          shellSwipeDxRef.current += delta.x;
+          shellSwipeDyRef.current += delta.y;
+        }
+        shellLastWorldRef.current.copy(hit);
+      }
+    };
+
+    const onUp = () => {
+      if (isPressingShellRef.current) {
+        const duration = (performance.now() - shellDownTimeRef.current) / 1000;
+        const dx = shellSwipeDxRef.current;
+        const dy = shellSwipeDyRef.current;
+        const isHorizontalSwipe =
+          duration < 0.6 &&
+          shellDragDistRef.current > 0.8 &&
+          Math.abs(dx) > Math.abs(dy) * 1.15;
+
+        if (isHorizontalSwipe && !shattered) {
+          triggerPeel(lastShellHitWorldRef.current.clone());
+        }
+      }
+      if (isPressingShellRef.current || isSweepingRef.current) {
+        isPressingShellRef.current = false;
+        isSweepingRef.current = false;
+        onInteractingChange(false);
+      }
+      shellActivePointerRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      onInteractingChange(false);
+    };
+  }, [camera, gl, onInteractingChange, shattered]);
 
   const applyCrackDamage = (
     uv: THREE.Vector2,
@@ -195,6 +315,12 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
     isPressingShellRef.current = true;
     shellHoldAccumRef.current = 0;
+    shellDownTimeRef.current = performance.now();
+    shellDragDistRef.current = 0;
+    shellSwipeDxRef.current = 0;
+    shellSwipeDyRef.current = 0;
+    shellLastWorldRef.current.copy(e.point);
+    shellActivePointerRef.current = e.pointerId;
     onInteractingChange(true);
 
     const uv = e.uv ? e.uv.clone() : new THREE.Vector2(0.5, 0.5);
@@ -235,12 +361,25 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     onCameraShake(target.tier === 0 ? 0.22 : 0.12);
     recordShardCrush();
 
+    // 秘密「糖壳拼图」：累计碾碎 10 片碎片
+    const crushCount =
+      useGameStore.getState().collection['crispy-sweet-potato'].shardCrushCount;
+    if (crushCount >= 10 && discoverSecret('csp-shape')) {
+      asmrAudio.playSecretReveal('shape');
+      asmrAudio.triggerHaptic([14, 26, 20]);
+      onCameraShake(0.4);
+    }
+
     // Replace clicked shard with its newly broken smaller pieces
     const nextShards = [...shardsRef.current];
     nextShards.splice(idx, 1, ...children);
     shardsRef.current = nextShards;
     setShards(nextShards);
-    setCrustState('shattered', 0, nextShards.length);
+    if (shattered) {
+      setCrustState('shattered', 0, nextShards.length);
+    } else {
+      setCrustState('cracking', integrityRef.current, nextShards.length);
+    }
 
     if (dust.length > 0) {
       dustRef.current = [...dustRef.current, ...dust].slice(-70);

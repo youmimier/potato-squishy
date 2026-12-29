@@ -470,7 +470,7 @@ body,
 /* ==================== Crispy Status & Onboarding ==================== */
 .crispy-status-pill {
   position: fixed;
-  top: calc(68px + env(safe-area-inset-top));
+  top: calc(112px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 15;
@@ -1048,6 +1048,312 @@ body,
   animation: popIn 0.2s ease;
 }
 
+/* ==================== V2 秘密系统 ==================== */
+.secret-hint-pill {
+  position: fixed;
+  top: calc(68px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  max-width: calc(100vw - 28px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 250, 244, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(217, 149, 101, 0.3);
+  box-shadow: 0 8px 22px rgba(139, 92, 67, 0.1);
+  pointer-events: auto;
+  transition: opacity 0.3s ease;
+}
+
+.secret-hint-pill.is-muted {
+  opacity: 0.84;
+}
+
+.secret-hint-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b06a2c;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.secret-hint-divider {
+  width: 1px;
+  height: 14px;
+  background: rgba(139, 92, 67, 0.18);
+  flex-shrink: 0;
+}
+
+.secret-hint-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--caramel-deep);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.secret-hint-kind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fffdf9;
+  flex-shrink: 0;
+}
+
+.secret-hint-toggle {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--caramel-brown);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease, transform 0.14s ease;
+}
+
+.secret-hint-toggle:hover {
+  background: #fff;
+}
+
+.secret-hint-toggle:active {
+  transform: scale(0.9);
+}
+
+/* 秘密发现卡片 */
+.secret-card-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: calc(150px + env(safe-area-inset-top));
+  animation: fadeIn 0.2s ease;
+}
+
+.secret-card {
+  position: relative;
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px 18px;
+  border-radius: 24px;
+  background: #fffaf4;
+  border: 1px solid rgba(217, 149, 101, 0.35);
+  box-shadow: 0 20px 50px rgba(94, 58, 40, 0.22);
+  overflow: hidden;
+  animation: secretCardIn 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes secretCardIn {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.secret-card-glow {
+  position: absolute;
+  top: -60px;
+  right: -40px;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  opacity: 0.22;
+  filter: blur(30px);
+  pointer-events: none;
+}
+
+.secret-card-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.secret-kind-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fffdf9;
+  flex-shrink: 0;
+}
+
+.secret-card-toy {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--caramel-muted);
+  flex: 1;
+}
+
+.secret-card-name {
+  position: relative;
+  margin: 10px 0 4px;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--caramel-deep);
+}
+
+.secret-card-desc {
+  position: relative;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #7c5844;
+}
+
+.secret-card-reward {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(244, 226, 184, 0.6);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #a2662c;
+}
+
+.secret-card-next {
+  position: relative;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--caramel-brown);
+}
+
+.secret-card-next-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--caramel-muted);
+}
+
+/* 玩具柜 · 秘密图鉴 */
+.stat-chip-secret {
+  background: rgba(245, 197, 197, 0.32);
+  border-color: rgba(224, 99, 116, 0.22);
+}
+
+.shelf-secrets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: rgba(244, 226, 184, 0.22);
+  border: 1px solid rgba(217, 149, 101, 0.18);
+}
+
+.shelf-secrets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shelf-secrets-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--caramel-deep);
+}
+
+.shelf-clue {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--caramel-muted);
+}
+
+.shelf-secret-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shelf-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--caramel-muted);
+}
+
+.shelf-secret-row.is-found {
+  color: var(--caramel-deep);
+}
+
+.secret-kind-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  color: #fffdf9;
+  flex-shrink: 0;
+}
+
+.shelf-secret-name {
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.shelf-secret-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
 /* ==================== Mobile Responsive ==================== */
 @media (max-width: 720px) {
   .top-bar {
@@ -1076,8 +1382,22 @@ body,
     display: none;
   }
 
+  .secret-hint-pill {
+    top: calc(58px + env(safe-area-inset-top));
+    padding: 6px 6px 6px 11px;
+    gap: 6px;
+  }
+
+  .secret-hint-text {
+    font-size: 11px;
+  }
+
+  .secret-card-layer {
+    padding-top: calc(140px + env(safe-area-inset-top));
+  }
+
   .crispy-status-pill {
-    top: calc(60px + env(safe-area-inset-top));
+    top: calc(100px + env(safe-area-inset-top));
     padding: 7px 12px;
   }
 

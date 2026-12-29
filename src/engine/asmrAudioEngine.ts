@@ -1,4 +1,5 @@
 import type { MaterialKind } from '../types/toy';
+import type { SecretKind } from '../types/secret';
 
 /**
  * Procedural Layered ASMR Audio Engine (Web Audio API).
@@ -716,6 +717,151 @@ class AsmrAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
       src.connect(bp).connect(g).connect(this.sfxBus);
     }
+  }
+
+  /**
+   * 秘密发现演出：上行卡林巴琶音 + 闪亮泛音，按秘密类型使用不同音阶。
+   */
+  public playSecretReveal(kind: SecretKind): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+
+    const now = ctx.currentTime;
+    const noteSets: Record<SecretKind, number[]> = {
+      peel: [523.25, 659.25, 783.99, 1046.5],
+      core: [440.0, 554.37, 659.25, 880.0],
+      shape: [493.88, 587.33, 739.99, 987.77],
+      hidden: [523.25, 659.25, 783.99, 1046.5, 1318.51],
+    };
+    const notes = noteSets[kind];
+    this.trackVoice(0.95);
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.075;
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.11, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.5);
+      osc.connect(g).connect(this.sfxBus!);
+      osc.start(t);
+      osc.stop(t + 0.52);
+
+      // 闪亮高八度泛音
+      const spark = ctx.createOscillator();
+      spark.type = 'triangle';
+      spark.frequency.setValueAtTime(freq * 2, t);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.001, t);
+      sg.gain.linearRampToValueAtTime(0.032, t + 0.01);
+      sg.gain.exponentialRampToValueAtTime(0.0006, t + 0.3);
+      spark.connect(sg).connect(this.sfxBus!);
+      spark.start(t);
+      spark.stop(t + 0.32);
+    });
+  }
+
+  /**
+   * 剥开 / 抹平：柔和的上行撕裂气流声。
+   */
+  public playPeel(): void {
+    if (!this.canTrigger('peel', 120)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.pinkBuf) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.26;
+    this.trackVoice(dur);
+
+    const src = this.spawnNoise(ctx, this.pinkBuf, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.8;
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(1900, now + dur * 0.7);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp).connect(g).connect(this.sfxBus);
+  }
+
+  /**
+   * 切开：短促清脆的划开声 + 轻拨弦。
+   */
+  public playSlice(): void {
+    if (!this.canTrigger('slice', 120)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.12;
+    this.trackVoice(dur);
+
+    const src = this.spawnNoise(ctx, this.whiteBuf, dur);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1800, now);
+    hp.frequency.exponentialRampToValueAtTime(4200, now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(hp).connect(g).connect(this.sfxBus);
+
+    const pluck = ctx.createOscillator();
+    pluck.type = 'sine';
+    pluck.frequency.setValueAtTime(880, now + 0.03);
+    pluck.frequency.exponentialRampToValueAtTime(1320, now + 0.09);
+    const pg = ctx.createGain();
+    pg.gain.setValueAtTime(0.001, now + 0.03);
+    pg.gain.linearRampToValueAtTime(0.07, now + 0.04);
+    pg.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+    pluck.connect(pg).connect(this.sfxBus);
+    pluck.start(now + 0.03);
+    pluck.stop(now + 0.18);
+  }
+
+  /**
+   * 摇晃脱模：Q 弹的低频晃动声。
+   */
+  public playShake(): void {
+    if (!this.canTrigger('shake', 160)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.42;
+    this.trackVoice(dur);
+
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoG = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(140, now + dur);
+    lfo.frequency.value = 13;
+    lfoG.gain.setValueAtTime(34, now);
+    lfoG.gain.exponentialRampToValueAtTime(1, now + dur);
+    lfo.connect(lfoG).connect(osc.frequency);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(g).connect(this.sfxBus);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.02);
+    lfo.stop(now + dur + 0.02);
   }
 
   /**

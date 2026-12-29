@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import { StudioScene } from './components/scene/StudioScene';
 import { TopBar } from './components/ui/TopBar';
 import { CrispyStatusPill } from './components/ui/CrispyStatusPill';
+import { SecretHintPill } from './components/ui/SecretHintPill';
+import { SecretCard } from './components/ui/SecretCard';
 import { FeelSlidersPopover } from './components/ui/FeelSlidersPopover';
 import { BottomDock } from './components/ui/BottomDock';
 import { ToyCabinetModal } from './components/ui/ToyCabinetModal';
@@ -40,7 +42,9 @@ export const App: React.FC = () => {
     <main className="app-shell">
       <StudioScene />
       <TopBar />
+      <SecretHintPill />
       <CrispyStatusPill />
+      <SecretCard />
       <OnboardingHint />
       <FeelSlidersPopover />
       <BottomDock />
