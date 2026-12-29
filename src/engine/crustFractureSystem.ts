@@ -292,29 +292,37 @@ export function spawnShatterShards(
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
   for (let i = 0; i < count; i++) {
-    // Fibonacci sphere distribution with jitter so shards cover the whole shell organically
-    const yNorm = 1 - (i / (count - 1)) * 1.72; // avoid deep underside below plate
+    const yNorm = 1 - (i / (count - 1)) * 1.72;
     const radiusAtY = Math.sqrt(Math.max(0.02, 1 - yNorm * yNorm));
     const theta = goldenAngle * i + (Math.random() - 0.5) * 0.45;
     const ux = Math.cos(theta) * radiusAtY;
     const uz = Math.sin(theta) * radiusAtY;
     const uy = Math.max(-0.55, yNorm);
 
-    const p = evaluateSweetPotatoPoint(ux, uy, uz, 1.06);
+    const p = evaluateSweetPotatoPoint(ux, uy, uz, 1.07);
     p.y += coreCenterY;
     p.y = Math.max(plateTopY + 0.08, p.y);
 
-    // Outward blast away from potato center + extra kick away from impact point
+    // Directional outward shatter away from the exact finger impact site!
     const fromCenter = new THREE.Vector3(p.x, p.y - coreCenterY, p.z).normalize();
     const fromImpact = p.clone().sub(impactPoint);
-    const impactDist = Math.max(0.25, fromImpact.length());
+    const impactDist = Math.max(0.22, fromImpact.length());
     fromImpact.normalize();
 
-    const speed = 1.35 + Math.random() * 1.45 + (0.9 / impactDist);
+    const speed = 1.15 + Math.random() * 1.3 + 0.85 / impactDist;
     const velocity = fromCenter
-      .multiplyScalar(speed * 0.72)
-      .addScaledVector(fromImpact, speed * 0.55);
-    velocity.y = Math.max(0.9, velocity.y + 1.15 + Math.random() * 0.9);
+      .multiplyScalar(speed * 0.65)
+      .addScaledVector(fromImpact, speed * 0.6);
+    velocity.y = Math.max(0.75, velocity.y + 0.95 + Math.random() * 0.85);
+
+    // Realistic varied shard sizes: big curved shell plates, medium chunks, and small splinters!
+    const sizeRoll = Math.random();
+    const variedScale =
+      sizeRoll < 0.28
+        ? 1.08 + Math.random() * 0.34 // Large curved shell plate
+        : sizeRoll < 0.72
+          ? 0.66 + Math.random() * 0.34 // Medium irregular fragment
+          : 0.38 + Math.random() * 0.24; // Small crisp splinter
 
     shards.push({
       id: nextShardId++,
@@ -330,8 +338,8 @@ export function spawnShatterShards(
         (Math.random() - 0.5) * 11,
         (Math.random() - 0.5) * 11,
       ),
-      scale: 0.78 + Math.random() * 0.52,
-      tier: 0,
+      scale: variedScale,
+      tier: variedScale < 0.55 ? 1 : 0,
       variant: i % 6,
       color: SHARD_COLORS[i % SHARD_COLORS.length],
       settled: false,
@@ -340,6 +348,44 @@ export function spawnShatterShards(
   }
 
   return shards;
+}
+
+/**
+ * Spawns 2-3 early lifting/peeling chipped caramel flakes right at the finger crack site
+ * BEFORE full shatter so the crust visibly sheds real pieces as cracks spread!
+ */
+export function spawnEarlyChippedFlakes(
+  impactWorld: THREE.Vector3,
+  normalWorld: THREE.Vector3,
+): CrispyShardData[] {
+  const count = 2 + Math.floor(Math.random() * 2);
+  const flakes: CrispyShardData[] = [];
+  for (let i = 0; i < count; i++) {
+    const tangent = new THREE.Vector3(
+      (Math.random() - 0.5) * 1.4,
+      0.55 + Math.random() * 0.65,
+      (Math.random() - 0.5) * 1.4,
+    );
+    const vel = normalWorld.clone().multiplyScalar(0.85 + Math.random() * 0.6).add(tangent);
+    flakes.push({
+      id: nextShardId++,
+      position: impactWorld.clone().addScaledVector(normalWorld, 0.05),
+      velocity: vel,
+      rotation: new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
+      angularVelocity: new THREE.Vector3(
+        (Math.random() - 0.5) * 13,
+        (Math.random() - 0.5) * 13,
+        (Math.random() - 0.5) * 13,
+      ),
+      scale: 0.48 + Math.random() * 0.36,
+      tier: 1,
+      variant: Math.floor(Math.random() * 6),
+      color: SHARD_COLORS[Math.floor(Math.random() * SHARD_COLORS.length)],
+      settled: false,
+      bounceCount: 0,
+    });
+  }
+  return flakes;
 }
 
 /**

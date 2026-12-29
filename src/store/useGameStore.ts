@@ -36,6 +36,9 @@ interface GameState {
   muted: boolean;
   ambienceEnabled: boolean;
 
+  /** Whether the sweet potato is packaged inside the clear square soft plastic pouch */
+  bagged: boolean;
+
   /** Live transient states (not persisted) */
   crustPhase: CrustPhase;
   crustIntegrity: number; // 1.0 -> 0.0
@@ -70,6 +73,7 @@ interface GameState {
   setSfxVolume: (v: number) => void;
   toggleMuted: () => void;
   toggleAmbience: () => void;
+  toggleBagged: () => void;
 
   setCabinetOpen: (open: boolean) => void;
   setFeelPanelOpen: (open: boolean) => void;
@@ -132,6 +136,7 @@ export const useGameStore = create<GameState>()(
       sfxVolume: 0.82,
       muted: false,
       ambienceEnabled: false,
+      bagged: true,
 
       crustPhase: 'intact',
       crustIntegrity: 1,
@@ -274,6 +279,11 @@ export const useGameStore = create<GameState>()(
       setSfxVolume: (sfxVolume) => set({ sfxVolume: Math.max(0, Math.min(1, sfxVolume)) }),
       toggleMuted: () => set((state) => ({ muted: !state.muted })),
       toggleAmbience: () => set((state) => ({ ambienceEnabled: !state.ambienceEnabled })),
+      toggleBagged: () =>
+        set((state) => ({
+          bagged: !state.bagged,
+          toastMessage: !state.bagged ? '已装入透明正方形塑封袋' : '已拆开透明塑封袋',
+        })),
 
       setCabinetOpen: (cabinetOpen) =>
         set({ cabinetOpen, feelPanelOpen: false, settingsOpen: false }),

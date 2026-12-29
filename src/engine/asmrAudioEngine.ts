@@ -648,6 +648,68 @@ class AsmrAudioEngine {
   }
 
   /**
+   * Crisp clear OPP / PVC plastic pouch crinkle & fold snap (layered when squeezing through the bag!).
+   */
+  public playPlasticCrinkle(force = 0.65): void {
+    if (!this.canTrigger('plastic-crinkle', 65)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const f = Math.max(0.2, Math.min(1, force));
+    const snaps = 3 + Math.floor(f * 5);
+    this.trackVoice(0.16);
+
+    for (let i = 0; i < snaps; i++) {
+      const delay = i * (0.008 + Math.random() * 0.018);
+      const dur = 0.009 + Math.random() * 0.014;
+      const src = this.spawnNoise(ctx, this.whiteBuf, dur, delay);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 3400 + Math.random() * 5800;
+      bp.Q.value = 2.6 + Math.random() * 3.2;
+
+      const gain = ctx.createGain();
+      const peak = (0.14 + Math.random() * 0.12) * (0.55 + f * 0.55);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(peak, now + delay + 0.0018);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + delay + dur);
+
+      src.connect(bp).connect(gain).connect(this.sfxBus);
+    }
+  }
+
+  /**
+   * Finger rubbing / sliding across smooth OPP plastic film during drag & kneading.
+   */
+  public playPlasticRub(speed = 0.6): void {
+    if (!this.canTrigger('plastic-rub', 95)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const s = Math.max(0.15, Math.min(1, speed));
+    const dur = 0.12;
+    this.trackVoice(dur);
+
+    const src = this.spawnNoise(ctx, this.whiteBuf, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.2;
+    const base = 2800 + Math.random() * 1400;
+    bp.frequency.setValueAtTime(base, now);
+    bp.frequency.exponentialRampToValueAtTime(base * (1.2 + s * 0.35), now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(0.095 * s, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    src.connect(bp).connect(g).connect(this.sfxBus);
+  }
+
+  /**
    * Subtle mobile haptic pulse (gracefully no-ops on desktop / unsupported browsers).
    */
   public triggerHaptic(pattern: number | number[]): void {

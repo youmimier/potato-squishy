@@ -11,17 +11,18 @@ import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
 import { SECRET_MAP, getHiddenSecret, getRegularSecrets } from '../../data/secrets';
 import {
-  DrippingCleftHoney,
   SurpriseBurstRequest,
   SurpriseParticleSystem,
-  WispyHotSteam,
 } from './TactileSurprises';
 import { SecretReveals } from './SecretReveals';
+import type { PouchTouchBridge } from './PlasticPouchMesh';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
 
 interface SquishyToyMeshProps {
   toyId: ToyId;
   physics: ToyPhysicsParams;
+  bagged?: boolean;
+  pouchBridgeRef?: React.MutableRefObject<PouchTouchBridge>;
   /** True when crispy shell is still covering the inner core */
   coveredByCrust?: boolean;
   /** External impulse counter triggered when crispy shell shatters */
@@ -32,6 +33,8 @@ interface SquishyToyMeshProps {
 export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   toyId,
   physics,
+  bagged = false,
+  pouchBridgeRef,
   coveredByCrust = false,
   shatterPopCount = 0,
   onToyDragStateChange,
@@ -235,6 +238,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       isHoldingRef.current = false;
       activePointerIdRef.current = null;
       pendingDragDeltaWorldRef.current.set(0, 0, 0);
+      if (pouchBridgeRef) {
+        pouchBridgeRef.current.active = false;
+      }
       onToyDragStateChange(false);
 
       // ==================== 快速划动手势：剥 / 抹平 / 切开 ====================
@@ -286,6 +292,10 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         const delta = scratchIntersect.clone().sub(lastWorldDragPointRef.current);
         if (delta.length() < 1.25) {
           pendingDragDeltaWorldRef.current.add(delta);
+          if (bagged && pouchBridgeRef) {
+            pouchBridgeRef.current.worldPoint.copy(scratchIntersect);
+            pouchBridgeRef.current.pendingDrag.add(delta);
+          }
 
           // 手势统计：累计拖动距离、方向、左右甩动反转次数
           const len = delta.length();
@@ -363,6 +373,17 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.78, physics);
     const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
     asmrAudio.playSquish(soundMat, Math.max(0.45, energy + 0.34));
+    if (bagged) {
+      asmrAudio.playPlasticCrinkle(0.68);
+      if (pouchBridgeRef) {
+        pouchBridgeRef.current.active = true;
+        pouchBridgeRef.current.worldPoint.copy(e.point);
+        pouchBridgeRef.current.worldNormal.copy(worldNormal);
+        pouchBridgeRef.current.holdTime = 0;
+        pouchBridgeRef.current.pulsePoint.copy(e.point);
+        pouchBridgeRef.current.pulseImpulse = 0.78;
+      }
+    }
     asmrAudio.triggerHaptic(toyId === 'peach-jelly' ? 12 : 8);
     recordSquish(toyId);
 
@@ -413,6 +434,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     if (isHoldingRef.current) {
       holdTimeRef.current += dt;
+      if (bagged && pouchBridgeRef) {
+        pouchBridgeRef.current.holdTime = holdTimeRef.current;
+      }
 
       // ==================== 长按 / 揉搓 / 摇晃类秘密 ====================
       const lp = localHitPointRef.current;
@@ -498,8 +522,8 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
       if (stretchEnergy > 0.08 && now - lastAudioTimeRef.current > 120) {
         asmrAudio.playStretch(soundMat, Math.min(1, stretchEnergy * 2.3));
+        if (bagged) asmrAudio.playPlasticRub(Math.min(1, stretchEnergy * 2.5));
         lastAudioTimeRef.current = now;
-        // Pulling purple yam cream or honey core pops tactile micro-bubbles / droplets!
         if (toyId === 'purple-yam-cream' || toyId === 'crispy-sweet-potato') {
           emitMaterialSurprise(localHitPointRef.current, localHitNormalRef.current, stretchEnergy * 2, 240);
         }
@@ -509,11 +533,8 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         now - lastAudioTimeRef.current > 260
       ) {
         asmrAudio.playSquish(soundMat, 0.45);
+        if (bagged) asmrAudio.playPlasticCrinkle(0.5);
         lastAudioTimeRef.current = now;
-        // Deep sustained squeeze on warm roasted sweet potato releases gentle steam curls!
-        if (toyId === 'roasted-sweet-potato') {
-          emitMaterialSurprise(localHitPointRef.current, localHitNormalRef.current, 0.75, 480);
-        }
       }
     }
 
@@ -554,19 +575,17 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const materialProps = useMemo(() => {
     if (toyId === 'roasted-sweet-potato') {
-      // 1:1 Reference-matched V-split steaming roasted sweet potato:
-      // Split-atlas maps matte charred purple skin (roughness 0.88) + mirror-wet caramel glaze (0.04)
-      // + craggy glistening golden-amber torn baked flesh (0.18)!
+      // Real photograph texture projected onto 3D sweet potato + photo-derived normal & roughness maps!
       return {
         vertexColors: true,
         map: textures.map,
         normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(1.65, 1.65),
+        normalScale: new THREE.Vector2(1.25, 1.25),
         roughness: 1.0,
         roughnessMap: textures.roughnessMap,
         metalness: 0.0,
-        clearcoat: 0.32,
-        clearcoatRoughness: 0.16,
+        clearcoat: 0.16,
+        clearcoatRoughness: 0.36,
       };
     }
 
@@ -630,14 +649,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       >
         <meshPhysicalMaterial {...materialProps} />
       </mesh>
-
-      {/* 1:1 Reference-matched curling hot steam wisps & dripping V-cleft honey drop */}
-      {toyId === 'roasted-sweet-potato' && (
-        <>
-          <WispyHotSteam deformer={deformer} />
-          <DrippingCleftHoney deformer={deformer} />
-        </>
-      )}
 
       {/* Subtle realistic botanical mint garnish ONLY on chilled White Peach Jelly */}
       {toyId === 'peach-jelly' && <RealisticMintGarnish deformer={deformer} />}
