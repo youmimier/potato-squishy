@@ -52,7 +52,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const geometry = useMemo(() => createToyGeometry(toyId), [toyId]);
   const textures = useMemo(() => createMicroSurfaceTextures(toyId), [toyId]);
-  const deformer = useMemo(() => new SoftBodyDeformer(geometry, 0.0), [geometry]);
+  const deformer = useMemo(() => new SoftBodyDeformer(geometry, 0.016), [geometry]);
 
   const burstQueueRef = useRef<SurpriseBurstRequest[]>([]);
   const burstSeqRef = useRef(1);
@@ -391,6 +391,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     }
   };
 
+  // Scale inner core subtly smaller (0.93x) while covered by the crispy shell so it NEVER clips through!
+  const targetScale = coveredByCrust ? 0.93 : 1.0;
+
   useFrame((_, rawDelta) => {
     const rawDt = Math.min(rawDelta, 0.05);
     let dt = rawDt;
@@ -403,8 +406,8 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     const group = groupRef.current;
     if (!mesh || !group) return;
 
-    if (Math.abs(entranceScaleRef.current - 1) > 0.001) {
-      entranceScaleRef.current += (1 - entranceScaleRef.current) * Math.min(1, dt * 11);
+    if (Math.abs(entranceScaleRef.current - targetScale) > 0.001) {
+      entranceScaleRef.current += (targetScale - entranceScaleRef.current) * Math.min(1, dt * 11);
       group.scale.setScalar(entranceScaleRef.current);
     }
 

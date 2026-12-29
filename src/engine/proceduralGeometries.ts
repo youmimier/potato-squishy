@@ -297,7 +297,9 @@ export function createToyGeometry(toyId: ToyId): THREE.BufferGeometry {
 }
 
 export function createCrispyShellGeometry(): THREE.BufferGeometry {
+  // Orient sphere poles along X (natural tapered root ends) to eliminate top-belly pole pinching!
   const geo = new THREE.SphereGeometry(1, 72, 48);
+  geo.rotateZ(Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
 
@@ -307,7 +309,7 @@ export function createCrispyShellGeometry(): THREE.BufferGeometry {
     const uz = pos.getZ(i);
 
     const dripPool = uy < -0.2 ? 0.025 * (-uy - 0.2) : 0;
-    const glazeVar = 1.048 + dripPool + (fbm3(ux * 4.5 + 4, uy * 4.5, uz * 4.5) - 0.5) * 0.024;
+    const glazeVar = 1.072 + dripPool + (fbm3(ux * 4.5 + 4, uy * 4.5, uz * 4.5) - 0.5) * 0.022;
     const p = evaluateSweetPotatoPoint(ux, uy, uz, glazeVar);
     pos.setXYZ(i, p.x, p.y, p.z);
 
@@ -323,7 +325,9 @@ export function createCrispyShellGeometry(): THREE.BufferGeometry {
 }
 
 function buildIntactSweetPotatoMesh(): THREE.BufferGeometry {
+  // Orient sphere poles along X (natural tapered root ends) for completely smooth top-belly topology!
   const geo = new THREE.SphereGeometry(1, 80, 52);
+  geo.rotateZ(Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -333,7 +337,7 @@ function buildIntactSweetPotatoMesh(): THREE.BufferGeometry {
     const uy = pos.getY(i);
     const uz = pos.getZ(i);
 
-    const p = evaluateSweetPotatoPoint(ux, uy, uz, 0.99);
+    const p = evaluateSweetPotatoPoint(ux, uy, uz, 0.985);
     pos.setXYZ(i, p.x, p.y, p.z);
 
     const uAxial = THREE.MathUtils.clamp((ux + 1) * 0.5, 0.002, 0.998);
@@ -479,7 +483,8 @@ function recenterAbovePlate(geo: THREE.BufferGeometry): void {
   const cx = (box.min.x + box.max.x) * 0.5;
   const cz = (box.min.z + box.max.z) * 0.5;
   const minY = box.min.y;
-  geo.translate(-cx, -minY, -cz);
+  // Lift 0.015 above y=0 so the resting underside never clips into parchment paper or plate!
+  geo.translate(-cx, -minY + 0.015, -cz);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
 }

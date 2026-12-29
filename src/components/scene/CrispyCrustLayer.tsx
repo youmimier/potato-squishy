@@ -54,7 +54,11 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
   const shellMeshRef = useRef<THREE.Mesh>(null);
   const shellGeo = useMemo(() => createCrispyShellGeometry(), []);
-  const shellDeformer = useMemo(() => new SoftBodyDeformer(shellGeo, 0.0), [shellGeo]);
+  // Clamp outer crispy shell inward dent to 0.036 so it NEVER clips through the inner soft core!
+  const shellDeformer = useMemo(
+    () => new SoftBodyDeformer(shellGeo, 0.015, { maxAllowedIndent: 0.036 }),
+    [shellGeo],
+  );
   const crackCanvas = useMemo(() => new CrustCrackCanvas(), []);
   const shardVariants = useMemo(() => createShardVariantGeometries(), []);
 
@@ -481,19 +485,19 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           s.velocity.y += gravity * dt;
           s.position.addScaledVector(s.velocity, dt);
 
-          // Gently keep falling shards outside the soft sweet potato's central footprint
+          // Gently keep falling shards outside the soft sweet potato's central footprint (zero core clipping!)
           const coreEllip =
-            (s.position.x * s.position.x) / (1.38 * 1.38) +
-            (s.position.z * s.position.z) / (0.86 * 0.86);
-          if (coreEllip < 1.0 && s.position.y < 1.1) {
+            (s.position.x * s.position.x) / (1.46 * 1.46) +
+            (s.position.z * s.position.z) / (0.94 * 0.94);
+          if (coreEllip < 1.0 && s.position.y < 1.05) {
             const pushLen = Math.hypot(s.position.x, s.position.z) || 0.01;
-            const push = (1.0 - coreEllip) * 5.2 * dt;
+            const push = (1.0 - coreEllip) * 6.5 * dt;
             s.velocity.x += (s.position.x / pushLen) * push;
             s.velocity.z += (s.position.z / pushLen) * push;
           }
 
-          // Floor bounce on ceramic dish
-          const restY = PLATE_SURFACE_Y + 0.025 * s.scale;
+          // Floor bounce cleanly above kraft paper & stoneware dish (never sinks into plate!)
+          const restY = PLATE_SURFACE_Y + 0.038 * s.scale;
           if (s.position.y <= restY) {
             s.position.y = restY;
             if (Math.abs(s.velocity.y) > 0.42) {

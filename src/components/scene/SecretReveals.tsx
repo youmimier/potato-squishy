@@ -31,19 +31,10 @@ export const SecretReveals: React.FC<SecretRevealsProps> = ({
   return (
     <group>
       {/* ==================== 原味烤红薯 ==================== */}
-      {toyId === 'roasted-sweet-potato' && (
-        <>
-          <PeelPatch deformer={deformer} active={has('rsp-peel')} />
-          <HoneyBlob deformer={deformer} active={has('rsp-core')} anchor={[0.05, 0.72, 0.58]} />
-        </>
-      )}
+      {toyId === 'roasted-sweet-potato' && null}
 
       {/* ==================== 脆皮红薯 ==================== */}
-      {toyId === 'crispy-sweet-potato' && (
-        <>
-          <HoneyBlob deformer={deformer} active={has('csp-core')} anchor={[0.05, 0.76, 0.56]} />
-        </>
-      )}
+      {toyId === 'crispy-sweet-potato' && null}
 
       {/* ==================== 紫薯奶油 ==================== */}
       {toyId === 'purple-yam-cream' && (
@@ -109,89 +100,6 @@ function useGrow(active: boolean, speed = 9) {
 
   return ref;
 }
-
-/* ------------------------------------------------------------------ */
-/* 剥：焦皮剥开露出的金黄薯肉                                           */
-/* ------------------------------------------------------------------ */
-
-const PeelPatch: React.FC<{ deformer: SoftBodyDeformer; active: boolean }> = ({
-  deformer,
-  active,
-}) => {
-  const anchorRef = useSurfaceAnchor(deformer, [0.1, 0.98, 0.55]);
-  const growRef = useGrow(active, 7);
-
-  return (
-    <group ref={anchorRef}>
-      <group ref={growRef}>
-        {/* 深紫焦皮翻卷边缘 */}
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
-          <torusGeometry args={[0.31, 0.036, 12, 32]} />
-          <meshStandardMaterial color="#3F1916" roughness={0.92} />
-        </mesh>
-        {/* 真实深金橙湿润窑烤薯肉 */}
-        <mesh scale={[0.34, 0.085, 0.28]} position={[0, 0.018, 0]}>
-          <sphereGeometry args={[1, 24, 16]} />
-          <meshPhysicalMaterial
-            color="#E3891E"
-            roughness={0.28}
-            clearcoat={0.78}
-            clearcoatRoughness={0.16}
-          />
-        </mesh>
-        {/* 焦糖流油亮滴 */}
-        <mesh position={[0.11, 0.068, 0.07]} scale={[0.065, 0.028, 0.065]}>
-          <sphereGeometry args={[1, 12, 10]} />
-          <meshPhysicalMaterial color="#B95C10" roughness={0.05} clearcoat={1} />
-        </mesh>
-        <mesh position={[-0.09, 0.062, -0.05]} scale={[0.045, 0.024, 0.045]}>
-          <sphereGeometry args={[1, 12, 10]} />
-          <meshPhysicalMaterial color="#C96B16" roughness={0.05} clearcoat={1} />
-        </mesh>
-      </group>
-    </group>
-  );
-};
-
-/* ------------------------------------------------------------------ */
-/* 夹：挤出的流心蜜 / 蜂蜜馅                                            */
-/* ------------------------------------------------------------------ */
-
-const HoneyBlob: React.FC<{
-  deformer: SoftBodyDeformer;
-  active: boolean;
-  anchor: [number, number, number];
-}> = ({ deformer, active, anchor }) => {
-  const anchorRef = useSurfaceAnchor(deformer, anchor);
-  const growRef = useGrow(active, 6);
-
-  return (
-    <group ref={anchorRef}>
-      <group ref={growRef}>
-        <mesh scale={[0.17, 0.12, 0.11]} position={[0, 0.015, 0]}>
-          <sphereGeometry args={[1, 20, 16]} />
-          <meshPhysicalMaterial
-            color="#C96A12"
-            roughness={0.05}
-            clearcoat={1}
-            clearcoatRoughness={0.03}
-            transmission={0.35}
-            thickness={0.4}
-          />
-        </mesh>
-        {/* 缓缓垂下的深琥珀焦糖蜜油 */}
-        <mesh position={[0.02, -0.12, 0.02]} scale={[0.052, 0.105, 0.052]}>
-          <sphereGeometry args={[1, 14, 12]} />
-          <meshPhysicalMaterial color="#B5580C" roughness={0.04} clearcoat={1} />
-        </mesh>
-        <mesh position={[-0.085, -0.06, 0.025]} scale={[0.034, 0.068, 0.034]}>
-          <sphereGeometry args={[1, 12, 10]} />
-          <meshPhysicalMaterial color="#D47A1C" roughness={0.04} clearcoat={1} />
-        </mesh>
-      </group>
-    </group>
-  );
-};
 
 /* ------------------------------------------------------------------ */
 /* 剥：抹平后的奶油面                                                   */

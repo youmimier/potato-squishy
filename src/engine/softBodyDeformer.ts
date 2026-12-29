@@ -36,6 +36,11 @@ export class SoftBodyDeformer {
   public readonly floorY: number;
   public readonly center: THREE.Vector3;
   public readonly approxRadius: number;
+  /** Minimum half-extent (true cross-sectional thickness) to prevent opposite-side poke-through! */
+  public readonly minHalfExtent: number;
+  /** Per-vertex local clearance to the center/spine so inward indentation NEVER self-intersects */
+  private readonly vertexClearance: Float32Array;
+  private readonly maxAllowedIndent: number | null;
 
   /** Live scalar deformation metrics for reactive expressions & surprise particles */
   public currentCompression = 0;
@@ -45,8 +50,13 @@ export class SoftBodyDeformer {
   private isSleeping = true;
   private normalSkipCounter = 0;
 
-  constructor(geometry: THREE.BufferGeometry, floorY?: number) {
+  constructor(
+    geometry: THREE.BufferGeometry,
+    floorY?: number,
+    options?: { maxAllowedIndent?: number },
+  ) {
     this.geometry = geometry;
+    this.maxAllowedIndent = options?.maxAllowedIndent ?? null;
     const posAttr = geometry.attributes.position as THREE.BufferAttribute;
     this.vertexCount = posAttr.count;
 
@@ -73,7 +83,20 @@ export class SoftBodyDeformer {
     const size = new THREE.Vector3();
     box.getSize(size);
     this.approxRadius = Math.max(size.x, size.y, size.z) * 0.5 || 1.0;
-    this.floorY = floorY ?? box.min.y - 0.01;
+    this.minHalfExtent = Math.max(0.22, Math.min(size.x, size.y, size.z) * 0.5);
+    this.floorY = floorY ?? box.min.y + 0.012;
+
+    // Precompute each vertex's radial thickness clearance to prevent opposite-side clipping (穿模)!
+    this.vertexClearance = new Float32Array(this.vertexCount);
+    const isHorizontal = size.x > size.y * 1.25 && size.x > size.z * 1.25;
+    for (let i = 0; i < this.vertexCount; i++) {
+      const i3 = i * 3;
+      const dx = isHorizontal ? 0 : this.restPos[i3] - this.center.x;
+      const dy = this.restPos[i3 + 1] - this.center.y;
+      const dz = this.restPos[i3 + 2] - this.center.z;
+      const radial = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      this.vertexClearance[i] = Math.max(0.08, Math.min(this.minHalfExtent, radial));
+    }
 
     const { offsets, neighbors } = this.buildAdjacency(geometry);
     this.adjOffsets = offsets;
@@ -243,18 +266,20 @@ export class SoftBodyDeformer {
     const resistFactor = 1.24 - params.resistance * 0.62;
     const depthScale = softnessFactor * resistFactor;
 
-    // Smooth finger sink curve
+    // Use true cross-sectional thickness (minHalfExtent) so pressing NEVER punches through the back side!
     const holdCurve = 1 - Math.exp(-(holdTime + 0.09) * 3.4);
-    const maxIndent = this.approxRadius * (0.34 + params.softness * 0.28) * resistFactor;
+    const rawMaxIndent = this.minHalfExtent * (0.34 + params.softness * 0.16) * resistFactor;
+    const maxIndent =
+      this.maxAllowedIndent !== null ? Math.min(rawMaxIndent, this.maxAllowedIndent) : rawMaxIndent;
     const targetIndent = maxIndent * (0.4 + 0.6 * holdCurve);
 
     // Whole-body plush compression under sustained downward finger weight
-    const targetSquash = -Math.max(0, localNormal.y) * (0.1 + params.softness * 0.14) * holdCurve;
+    const targetSquash = -Math.max(0, localNormal.y) * (0.07 + params.softness * 0.09) * holdCurve;
     this.bodySquash += (targetSquash - this.bodySquash) * Math.min(1, clampedDt * 9);
-    this.bodyTiltX += ((localPoint.x - this.center.x) * 0.11 * holdCurve - this.bodyTiltX) * Math.min(1, clampedDt * 7);
-    this.bodyTiltZ += ((localPoint.z - this.center.z) * 0.11 * holdCurve - this.bodyTiltZ) * Math.min(1, clampedDt * 7);
+    this.bodyTiltX += ((localPoint.x - this.center.x) * 0.07 * holdCurve - this.bodyTiltX) * Math.min(1, clampedDt * 7);
+    this.bodyTiltZ += ((localPoint.z - this.center.z) * 0.07 * holdCurve - this.bodyTiltZ) * Math.min(1, clampedDt * 7);
 
-    const radius = this.approxRadius * (0.42 + params.softness * 0.24);
+    const radius = this.minHalfExtent * (0.62 + params.softness * 0.28);
     const bulgeRadius = radius * 2.25;
     const invTwoSigmaSq = 1 / (2 * radius * radius * 0.33);
 
@@ -447,7 +472,9 @@ export class SoftBodyDeformer {
     const damping = 1.65 + (1 - params.elasticity) * 12.8 + params.viscosity * 6.2;
     const plasticDecayRate = 0.28 + Math.pow(params.recovery, 1.35) * 4.8 + params.elasticity * 3.0;
     const coupling = 0.16 + params.softness * 0.16;
-    const maxDisp = this.approxRadius * (0.56 + params.softness * 0.26);
+    const baseMaxDisp = this.minHalfExtent * (0.46 + params.softness * 0.16);
+    const maxDisp =
+      this.maxAllowedIndent !== null ? Math.min(baseMaxDisp, this.maxAllowedIndent * 1.15) : baseMaxDisp;
     const maxDispSq = maxDisp * maxDisp;
 
     // Whole-body jelly/plush harmonic oscillator
@@ -532,6 +559,26 @@ export class SoftBodyDeformer {
           const rLen = Math.sqrt(rx * rx + rz * rz) + 1e-4;
           nx += (rx / rLen) * penetration * 0.52;
           nz += (rz / rLen) * penetration * 0.52;
+        }
+
+        // Strict inward penetration clamp against local cross-sectional thickness (ZERO opposite-side poke-through!)
+        const inwardDot = -(
+          nx * this.restNorm[i3] +
+          ny * this.restNorm[i3 + 1] +
+          nz * this.restNorm[i3 + 2]
+        );
+        const maxInwardForVert =
+          this.maxAllowedIndent !== null
+            ? Math.min(this.vertexClearance[i] * 0.52, this.maxAllowedIndent)
+            : this.vertexClearance[i] * 0.52;
+        if (inwardDot > maxInwardForVert) {
+          const excess = inwardDot - maxInwardForVert;
+          nx += this.restNorm[i3] * excess;
+          ny += this.restNorm[i3 + 1] * excess;
+          nz += this.restNorm[i3 + 2] * excess;
+          vx *= 0.4;
+          vy *= 0.4;
+          vz *= 0.4;
         }
 
         const magSq = nx * nx + ny * ny + nz * nz;
