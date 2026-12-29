@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { createPhotoRoastedSweetPotatoTextures } from './photoSweetPotatoTexture';
+import {
+  createPhotoCrispyCoreTextures,
+  createPhotoRoastedSweetPotatoTextures,
+} from './photoSweetPotatoTexture';
 import type { ToyId } from '../types/toy';
 
 function hash2(x: number, y: number): number {
@@ -402,7 +405,8 @@ export function createMicroSurfaceTextures(toyId: ToyId): PhotorealTextureSet {
     return createPhotoRoastedSweetPotatoTextures();
   }
   if (toyId === 'crispy-sweet-potato') {
-    return buildPixelPhotorealSweetPotato(true);
+    // Use the ACTUAL real crispy sweet potato photograph for the moist golden-orange core!
+    return createPhotoCrispyCoreTextures();
   }
   if (toyId === 'purple-yam-cream') {
     return buildPurpleYamCreamTextures();
@@ -419,7 +423,7 @@ export function createMicroSurfaceTextures(toyId: ToyId): PhotorealTextureSet {
  * - Realistic irregular burst fissure revealing fibrous golden-orange moist baked yam flesh
  * - Mirror-glossy caramelized honey-oil ooze (`roughness 0.05`) vs dry papery skin (`roughness 0.90`)!
  */
-function buildPixelPhotorealSweetPotato(isPeeledHoneyCore: boolean): PhotorealTextureSet {
+export function buildPixelPhotorealSweetPotato(isPeeledHoneyCore: boolean): PhotorealTextureSet {
   const size = 512; // Pixel-by-pixel domain-warped FBM at 512x512 (~262k px) = ~45ms load, razor sharp!
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = size;

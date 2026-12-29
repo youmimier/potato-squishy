@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { evaluateSweetPotatoPoint } from './proceduralGeometries';
+import { paintCrispyShellPhotoBase } from './photoSweetPotatoTexture';
 
 /**
  * Dynamic UV crack canvas generator for the Crispy Wax-Coated Sweet Potato.
@@ -42,28 +43,22 @@ export class CrustCrackCanvas {
   }
 
   public clear(): void {
-    // Realistic translucent caramelized sugar / rock-candy amber base
+    // Immediate deep ruby-amber base fallback while photo pixels paint
     this.colorCtx.clearRect(0, 0, this.width, this.height);
-    this.colorCtx.fillStyle = '#C9751F';
+    this.colorCtx.fillStyle = '#B54510';
     this.colorCtx.fillRect(0, 0, this.width, this.height);
 
-    // Subtle handcrafted dipped-wax micro bubbles
-    for (let i = 0; i < 240; i++) {
-      const x = Math.random() * this.width;
-      const y = Math.random() * this.height;
-      const r = 1 + Math.random() * 2.8;
-      this.colorCtx.fillStyle = 'rgba(255, 240, 200, 0.14)';
-      this.colorCtx.beginPath();
-      this.colorCtx.arc(x, y, r, 0, Math.PI * 2);
-      this.colorCtx.fill();
-    }
-
-    // Neutral flat bump base
     this.bumpCtx.fillStyle = '#808080';
     this.bumpCtx.fillRect(0, 0, this.width, this.height);
 
     this.colorTexture.needsUpdate = true;
     this.bumpTexture.needsUpdate = true;
+
+    // Paint the exact crystallized burnt-amber candied sugar shell directly from the user's photo!
+    paintCrispyShellPhotoBase(this.colorCtx, this.bumpCtx, this.width, this.height, () => {
+      this.colorTexture.needsUpdate = true;
+      this.bumpTexture.needsUpdate = true;
+    });
   }
 
   /**
@@ -225,7 +220,8 @@ export interface SparkleDustParticle {
   size: number;
 }
 
-const SHARD_COLORS = ['#C9721C', '#D68228', '#B86114', '#E09538', '#C46C18', '#D9892E'];
+// Deep ruby-amber to glowing candied-orange glass shard hues matching the user's reference photo!
+const SHARD_COLORS = ['#C4480D', '#DC6612', '#AE390A', '#E68018', '#B8400C', '#D25810'];
 
 /**
  * Generates 6 distinct irregular beveled polygonal 3D wax-crust shard geometries

@@ -703,14 +703,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           <meshPhysicalMaterial
             map={crackCanvas.colorTexture}
             bumpMap={crackCanvas.bumpTexture}
-            bumpScale={0.06}
-            roughness={0.07}
+            bumpScale={0.072}
+            roughness={0.055}
             metalness={0.0}
-            ior={1.52}
+            ior={1.54}
             clearcoat={1.0}
-            clearcoatRoughness={0.05}
+            clearcoatRoughness={0.03}
             transparent
-            opacity={0.74}
+            opacity={0.82}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -747,12 +747,15 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         >
           <meshPhysicalMaterial
             color={shard.color}
-            roughness={0.16}
-            metalness={0.02}
-            clearcoat={0.95}
-            clearcoatRoughness={0.09}
+            roughness={0.05}
+            metalness={0.0}
+            transmission={0.44}
+            thickness={0.32}
+            ior={1.54}
+            clearcoat={1.0}
+            clearcoatRoughness={0.03}
             transparent
-            opacity={0.92}
+            opacity={0.95}
           />
         </mesh>
       ))}

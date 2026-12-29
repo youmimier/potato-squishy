@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import roastedPhotoUrl from '../assets/roasted-sweet-potato-photo.jpg';
+import crispyPhotoUrl from '../assets/crispy-sweet-potato-photo.jpg';
 import type { PhotorealTextureSet } from './proceduralGeometries';
 
 /**
@@ -240,4 +241,266 @@ export function createPhotoRoastedSweetPotatoTextures(): PhotorealTextureSet {
   img.src = roastedPhotoUrl;
 
   return { map, normalMap, roughnessMap };
+}
+
+/**
+ * Extracts the luminous moist golden-orange fibrous sweet potato core directly from
+ * `src/assets/crispy-sweet-potato-photo.jpg` (wrapped seamlessly 360° with real Sobel fibrous normals!).
+ */
+export function createPhotoCrispyCoreTextures(): PhotorealTextureSet {
+  const size = 512;
+
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const normCanvas = document.createElement('canvas');
+  normCanvas.width = size;
+  normCanvas.height = size;
+  const nCtx = normCanvas.getContext('2d')!;
+
+  aCtx.fillStyle = '#F29412';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#404040';
+  rCtx.fillRect(0, 0, size, size);
+  nCtx.fillStyle = '#8080FF';
+  nCtx.fillRect(0, 0, size, size);
+
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+
+  const normalMap = new THREE.CanvasTexture(normCanvas);
+  normalMap.wrapS = THREE.ClampToEdgeWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.anisotropy = 8;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const iw = img.naturalWidth || 1312;
+    const ih = img.naturalHeight || 1199;
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = iw;
+    srcCanvas.height = ih;
+    const sCtx = srcCanvas.getContext('2d')!;
+    sCtx.drawImage(img, 0, 0, iw, ih);
+    const src = sCtx.getImageData(0, 0, iw, ih).data;
+
+    // Sample cleanly from the bright moist golden-orange flesh opening in the center of the photo!
+    const cx = iw * 0.52;
+    const cy = ih * 0.48;
+    const cosA = 0.74;
+    const sinA = -0.67;
+    const perpX = -sinA;
+    const perpY = cosA;
+
+    const aImg = aCtx.createImageData(size, size);
+    const aOut = aImg.data;
+    const rImg = rCtx.createImageData(size, size);
+    const rOut = rImg.data;
+    const heights = new Float32Array(size * size);
+
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      // Seamless mirror wrap along V so the luscious golden flesh tiles smoothly all around the core
+      const vSym = 1 - Math.abs(v * 2 - 1);
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const su = (u - 0.5) * 0.34 * iw;
+        const sv = (vSym - 0.5) * 0.16 * ih;
+
+        const px = Math.max(0, Math.min(iw - 1, Math.round(cx + su * cosA + sv * perpX)));
+        const py = Math.max(0, Math.min(ih - 1, Math.round(cy + su * sinA + sv * perpY)));
+        const sIdx = (py * iw + px) * 4;
+
+        let r = src[sIdx];
+        let g = src[sIdx + 1];
+        let b = src[sIdx + 2];
+
+        // Keep strictly in the moist luminous honey-orange yam flesh spectrum
+        if (g < 110 || b > 75) {
+          r = 244;
+          g = 152;
+          b = 20;
+        }
+
+        const pIdx = y * size + x;
+        const o = pIdx * 4;
+        aOut[o] = r;
+        aOut[o + 1] = g;
+        aOut[o + 2] = b;
+        aOut[o + 3] = 255;
+
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        heights[pIdx] = lum;
+        const rByte = Math.round((0.18 + (1 - lum) * 0.16) * 255);
+        rOut[o] = rByte;
+        rOut[o + 1] = rByte;
+        rOut[o + 2] = rByte;
+        rOut[o + 3] = 255;
+      }
+    }
+
+    aCtx.putImageData(aImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+
+    const nImg = nCtx.createImageData(size, size);
+    const nOut = nImg.data;
+    const strength = 2.6;
+    const sampleH = (x: number, y: number) =>
+      heights[(((y % size) + size) % size) * size + Math.max(0, Math.min(size - 1, x))];
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dX =
+          (sampleH(x + 1, y - 1) +
+            2 * sampleH(x + 1, y) +
+            sampleH(x + 1, y + 1) -
+            (sampleH(x - 1, y - 1) + 2 * sampleH(x - 1, y) + sampleH(x - 1, y + 1))) *
+          strength;
+        const dY =
+          (sampleH(x - 1, y + 1) +
+            2 * sampleH(x, y + 1) +
+            sampleH(x + 1, y + 1) -
+            (sampleH(x - 1, y - 1) + 2 * sampleH(x, y - 1) + sampleH(x + 1, y - 1))) *
+          strength;
+        const invLen = 1 / Math.sqrt(dX * dX + dY * dY + 1);
+        const idx = (y * size + x) * 4;
+        nOut[idx] = Math.round((-dX * invLen * 0.5 + 0.5) * 255);
+        nOut[idx + 1] = Math.round((-dY * invLen * 0.5 + 0.5) * 255);
+        nOut[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+        nOut[idx + 3] = 255;
+      }
+    }
+    nCtx.putImageData(nImg, 0, 0);
+
+    map.needsUpdate = true;
+    normalMap.needsUpdate = true;
+    roughnessMap.needsUpdate = true;
+  };
+  img.src = crispyPhotoUrl;
+
+  return { map, normalMap, roughnessMap };
+}
+
+let cachedCrispyImg: HTMLImageElement | null = null;
+const crispyShellWaiters: Array<() => void> = [];
+
+/**
+ * Paints the exact crystallized deep burnt-amber candied sugar shell texture directly
+ * from `src/assets/crispy-sweet-potato-photo.jpg` onto the CrustCrackCanvas!
+ */
+export function paintCrispyShellPhotoBase(
+  colorCtx: CanvasRenderingContext2D,
+  bumpCtx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  onReady: () => void,
+): void {
+  const renderFromImage = (img: HTMLImageElement) => {
+    const iw = img.naturalWidth || 1312;
+    const ih = img.naturalHeight || 1199;
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = iw;
+    srcCanvas.height = ih;
+    const sCtx = srcCanvas.getContext('2d')!;
+    sCtx.drawImage(img, 0, 0, iw, ih);
+    const src = sCtx.getImageData(0, 0, iw, ih).data;
+
+    // Sample the rich faceted burnt-amber candied crust flanks from the user's photo!
+    const cx = iw * 0.48;
+    const cy = ih * 0.52;
+    const cosA = 0.74;
+    const sinA = -0.67;
+    const perpX = -sinA;
+    const perpY = cosA;
+
+    const cImg = colorCtx.createImageData(width, height);
+    const cOut = cImg.data;
+    const bImg = bumpCtx.createImageData(width, height);
+    const bOut = bImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const v = y / height;
+      const vSym = 1 - Math.abs(v * 2 - 1);
+      for (let x = 0; x < width; x++) {
+        const u = x / width;
+        // Map cleanly into the faceted ruby-amber candied sugar crust region of the photo!
+        const su = (u - 0.5) * 0.62 * iw;
+        // Choose the crisp amber crust rim band (avoids bright pale background & center flesh)
+        const flankSign = v < 0.5 ? 1 : -1;
+        const sv = flankSign * (0.12 + vSym * 0.085) * ih;
+
+        const px = Math.max(0, Math.min(iw - 1, Math.round(cx + su * cosA + sv * perpX)));
+        const py = Math.max(0, Math.min(ih - 1, Math.round(cy + su * sinA + sv * perpY)));
+        const sIdx = (py * iw + px) * 4;
+
+        let r = src[sIdx];
+        let g = src[sIdx + 1];
+        let b = src[sIdx + 2];
+
+        // Guard against sampling bright beige linen background or pure glare; keep deep crystalline ruby-amber!
+        if (b > 95 && r - b < 70) {
+          r = 168;
+          g = 62;
+          b = 14;
+        }
+        // Subtle boost to translucent ruby-caramel depth matching the photo's candied crust
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+        const o = (y * width + x) * 4;
+        cOut[o] = r;
+        cOut[o + 1] = g;
+        cOut[o + 2] = b;
+        cOut[o + 3] = 255;
+
+        // Crystalline faceted candied-sugar micro-relief in bump map!
+        const bByte = Math.min(255, Math.max(20, Math.round(85 + lum * 135)));
+        bOut[o] = bByte;
+        bOut[o + 1] = bByte;
+        bOut[o + 2] = bByte;
+        bOut[o + 3] = 255;
+      }
+    }
+
+    colorCtx.putImageData(cImg, 0, 0);
+    bumpCtx.putImageData(bImg, 0, 0);
+    onReady();
+  };
+
+  if (cachedCrispyImg && cachedCrispyImg.complete && cachedCrispyImg.naturalWidth > 0) {
+    renderFromImage(cachedCrispyImg);
+    return;
+  }
+
+  crispyShellWaiters.push(() => {
+    if (cachedCrispyImg) renderFromImage(cachedCrispyImg);
+  });
+
+  if (!cachedCrispyImg) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      cachedCrispyImg = img;
+      while (crispyShellWaiters.length > 0) {
+        const fn = crispyShellWaiters.shift();
+        fn?.();
+      }
+    };
+    img.src = crispyPhotoUrl;
+    cachedCrispyImg = img;
+  }
 }
