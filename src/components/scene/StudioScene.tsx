@@ -9,139 +9,206 @@ import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
 
 /**
- * Handcrafted scalloped Japanese-bakery porcelain dessert saucer with subtle speckled ceramic glaze.
+ * Generates procedural natural oak/walnut wood tabletop & stoneware clay ceramic maps
+ * for authentic editorial food photography (zero flat plastic/cartoon surfaces).
  */
-const CeramicDisplayDish: React.FC<{ tint: string }> = ({ tint }) => {
-  const { saucerGeo, speckleTex } = useMemo(() => {
-    // Lathe profile for a softly cupped artisanal dessert saucer
-    const pts = [
-      new THREE.Vector2(0.0, -0.095),
-      new THREE.Vector2(1.85, -0.095),
-      new THREE.Vector2(2.26, -0.075),
-      new THREE.Vector2(2.58, 0.045),
-      new THREE.Vector2(2.64, 0.078),
-      new THREE.Vector2(2.56, 0.092),
-      new THREE.Vector2(2.28, 0.025),
-      new THREE.Vector2(1.82, 0.0),
-      new THREE.Vector2(0.0, 0.0),
-    ];
-    const geo = new THREE.LatheGeometry(pts, 96);
+function createTableAndStonewareTextures() {
+  // 1. Warm Natural Oak/Walnut Wood Grain (1024x1024)
+  const wSize = 1024;
+  const woodCanvas = document.createElement('canvas');
+  woodCanvas.width = wSize;
+  woodCanvas.height = wSize;
+  const wCtx = woodCanvas.getContext('2d')!;
 
-    // Sculpt 18 delicate scalloped flower-petal flutes around the outer porcelain rim!
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const z = pos.getZ(i);
+  wCtx.fillStyle = '#B89B7C';
+  wCtx.fillRect(0, 0, wSize, wSize);
+
+  for (let y = 0; y < wSize; y += 2) {
+    const wave = Math.sin(y * 0.032) * 14 + Math.sin(y * 0.11) * 4;
+    const tone = Math.sin((y + wave) * 0.18) * 12;
+    const r = Math.round(176 + tone);
+    const g = Math.round(146 + tone * 0.85);
+    const b = Math.round(115 + tone * 0.7);
+    wCtx.fillStyle = `rgb(${r},${g},${b})`;
+    wCtx.fillRect(0, y, wSize, 2);
+  }
+  for (let i = 0; i < 420; i++) {
+    const y = Math.random() * wSize;
+    const x = Math.random() * wSize;
+    const len = 80 + Math.random() * 340;
+    wCtx.strokeStyle =
+      Math.random() > 0.45 ? 'rgba(92, 64, 42, 0.14)' : 'rgba(218, 196, 168, 0.11)';
+    wCtx.lineWidth = 0.8 + Math.random() * 2.2;
+    wCtx.beginPath();
+    wCtx.moveTo(x, y);
+    wCtx.lineTo(x + len, y + (Math.random() - 0.5) * 4);
+    wCtx.stroke();
+  }
+
+  const woodMap = new THREE.CanvasTexture(woodCanvas);
+  woodMap.colorSpace = THREE.SRGBColorSpace;
+  woodMap.wrapS = THREE.RepeatWrapping;
+  woodMap.wrapT = THREE.RepeatWrapping;
+  woodMap.repeat.set(2.5, 2.5);
+  woodMap.anisotropy = 8;
+
+  // 2. Hand-thrown Japanese dark stoneware ceramic glaze texture (512x512)
+  const cSize = 512;
+  const cerCanvas = document.createElement('canvas');
+  cerCanvas.width = cSize;
+  cerCanvas.height = cSize;
+  const cCtx = cerCanvas.getContext('2d')!;
+  cCtx.fillStyle = '#383431';
+  cCtx.fillRect(0, 0, cSize, cSize);
+
+  // Subtle iron-fleck ceramic speckles & wheel-thrown kiln streaks
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * cSize;
+    const y = Math.random() * cSize;
+    const rad = 0.6 + Math.random() * 1.8;
+    const v = Math.random() > 0.45 ? 74 : 36;
+    cCtx.fillStyle = `rgba(${v + 8}, ${v + 3}, ${v}, ${0.14 + Math.random() * 0.2})`;
+    cCtx.beginPath();
+    cCtx.arc(x, y, rad, 0, Math.PI * 2);
+    cCtx.fill();
+  }
+  for (let y = 0; y < cSize; y += 3) {
+    cCtx.strokeStyle = `rgba(88, 78, 70, ${0.06 + (y % 9 === 0 ? 0.08 : 0)})`;
+    cCtx.lineWidth = 1.2;
+    cCtx.beginPath();
+    cCtx.moveTo(0, y);
+    cCtx.lineTo(cSize, y);
+    cCtx.stroke();
+  }
+
+  const ceramicMap = new THREE.CanvasTexture(cerCanvas);
+  ceramicMap.colorSpace = THREE.SRGBColorSpace;
+  ceramicMap.wrapS = THREE.RepeatWrapping;
+  ceramicMap.wrapT = THREE.RepeatWrapping;
+  ceramicMap.anisotropy = 4;
+
+  // 3. Unbleached rustic kraft baking-paper liner texture (for authentic street/oven roasted sweet potato!)
+  const pCanvas = document.createElement('canvas');
+  pCanvas.width = 512;
+  pCanvas.height = 512;
+  const pCtx = pCanvas.getContext('2d')!;
+  pCtx.fillStyle = '#C9AD88';
+  pCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const dark = Math.random() > 0.5;
+    pCtx.fillStyle = dark ? 'rgba(130, 98, 62, 0.12)' : 'rgba(232, 212, 184, 0.12)';
+    pCtx.fillRect(x, y, 2 + Math.random() * 4, 1.5);
+  }
+  // Subtle warm caramel oil stain right in the center where the hot sweet potato sits!
+  const oilG = pCtx.createRadialGradient(256, 256, 18, 256, 256, 165);
+  oilG.addColorStop(0, 'rgba(128, 76, 32, 0.36)');
+  oilG.addColorStop(0.6, 'rgba(150, 98, 46, 0.16)');
+  oilG.addColorStop(1, 'rgba(150, 98, 46, 0)');
+  pCtx.fillStyle = oilG;
+  pCtx.fillRect(0, 0, 512, 512);
+
+  const paperMap = new THREE.CanvasTexture(pCanvas);
+  paperMap.colorSpace = THREE.SRGBColorSpace;
+
+  return { woodMap, ceramicMap, paperMap };
+}
+
+/**
+ * Hand-thrown Japanese dark matte stoneware plate resting on natural oak wood tabletop,
+ * with an authentic crinkled unbleached kraft baking-paper liner for roasted sweet potatoes.
+ */
+const ArtisanalStonewareStage: React.FC<{ showKraftPaper: boolean }> = ({ showKraftPaper }) => {
+  const { plateGeo, paperGeo, woodMap, ceramicMap, paperMap } = useMemo(() => {
+    // Organic slightly-uneven hand-thrown stoneware ceramic plate profile
+    const pts = [
+      new THREE.Vector2(0.0, -0.11),
+      new THREE.Vector2(1.75, -0.11),
+      new THREE.Vector2(2.22, -0.07),
+      new THREE.Vector2(2.6, 0.065),
+      new THREE.Vector2(2.65, 0.095),
+      new THREE.Vector2(2.56, 0.105),
+      new THREE.Vector2(2.26, 0.024),
+      new THREE.Vector2(1.85, -0.004),
+      new THREE.Vector2(0.0, -0.004),
+    ];
+    const pGeo = new THREE.LatheGeometry(pts, 96);
+    // Subtle hand-thrown pottery rim organic undulation
+    const pPos = pGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pPos.count; i++) {
+      const x = pPos.getX(i);
+      const y = pPos.getY(i);
+      const z = pPos.getZ(i);
       const r = Math.hypot(x, z);
-      if (r > 2.0) {
+      if (r > 1.9) {
         const theta = Math.atan2(z, x);
-        const rimT = THREE.MathUtils.smoothstep(r, 2.0, 2.64);
-        const scallop = Math.cos(theta * 18) * 0.048 * rimT;
-        const scaleR = (r + scallop) / r;
-        pos.setXYZ(i, x * scaleR, y + Math.cos(theta * 18) * 0.012 * rimT, z * scaleR);
+        const handWave = Math.sin(theta * 3 + 0.5) * 0.009 + Math.cos(theta * 5) * 0.005;
+        pPos.setY(i, y + handWave);
       }
     }
-    geo.computeVertexNormals();
+    pGeo.computeVertexNormals();
 
-    // Subtle artisanal stoneware ceramic speckle texture
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 420; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
-      const rad = 0.6 + Math.random() * 1.3;
-      ctx.fillStyle = `rgba(150, 114, 92, ${0.06 + Math.random() * 0.12})`;
-      ctx.beginPath();
-      ctx.arc(x, y, rad, 0, Math.PI * 2);
-      ctx.fill();
+    // Organically crinkled square kraft baking parchment sheet
+    const kGeo = new THREE.PlaneGeometry(3.05, 2.35, 36, 28);
+    kGeo.rotateX(-Math.PI / 2);
+    const kPos = kGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < kPos.count; i++) {
+      const x = kPos.getX(i);
+      const z = kPos.getZ(i);
+      const dist = Math.hypot(x * 0.72, z * 0.92);
+      // Flat under the potato, gently curling up along the plate edge with realistic paper creases
+      const edgeCurl = THREE.MathUtils.smoothstep(dist, 0.95, 1.55) * 0.075;
+      const crinkle =
+        (Math.sin(x * 6.5 + z * 4.2) * 0.008 + Math.cos(x * 11 - z * 8.5) * 0.005) *
+        THREE.MathUtils.smoothstep(dist, 0.55, 1.35);
+      kPos.setY(i, 0.002 + edgeCurl + crinkle);
     }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 2);
+    kGeo.computeVertexNormals();
 
-    return { saucerGeo: geo, speckleTex: tex };
+    const maps = createTableAndStonewareTextures();
+    return { plateGeo: pGeo, paperGeo: kGeo, ...maps };
   }, []);
 
   useEffect(() => {
     return () => {
-      saucerGeo.dispose();
-      speckleTex.dispose();
+      plateGeo.dispose();
+      paperGeo.dispose();
+      woodMap.dispose();
+      ceramicMap.dispose();
+      paperMap.dispose();
     };
-  }, [saucerGeo, speckleTex]);
+  }, [plateGeo, paperGeo, woodMap, ceramicMap, paperMap]);
 
   return (
-    <group position={[0, -0.005, 0]}>
-      <mesh geometry={saucerGeo} receiveShadow castShadow>
-        <meshPhysicalMaterial
-          color={tint}
-          map={speckleTex}
-          roughness={0.34}
-          metalness={0.0}
-          clearcoat={0.55}
-          clearcoatRoughness={0.24}
-        />
-      </mesh>
-      {/* Delicate hand-painted warm caramel gold inner hairline ring */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
-        <ringGeometry args={[1.88, 1.915, 72]} />
+    <group position={[0, -0.002, 0]}>
+      {/* Hand-thrown dark matte charcoal stoneware plate */}
+      <mesh geometry={plateGeo} receiveShadow castShadow>
         <meshStandardMaterial
-          color="#D8A778"
-          roughness={0.45}
-          transparent
-          opacity={0.42}
+          map={ceramicMap}
+          color="#4A433F"
+          roughness={0.76}
+          metalness={0.04}
         />
       </mesh>
-      {/* Cozy studio linen table backdrop */}
-      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.1, 0]}>
-        <circleGeometry args={[9.5, 48]} />
-        <meshStandardMaterial color="#F6EBE0" roughness={0.96} metalness={0} />
-      </mesh>
-    </group>
-  );
-};
 
-/**
- * Dreamy ultra-subtle warm sunlit air motes floating softly in the miniature studio background.
- */
-const StudioAmbientMotes: React.FC = () => {
-  const groupRef = useRef<THREE.Group>(null);
-  const motes = useMemo(
-    () =>
-      Array.from({ length: 16 }, (_, i) => ({
-        x: (Math.sin(i * 2.4) * 0.5 + (Math.random() - 0.5) * 0.5) * 5.2,
-        y: 0.6 + ((i * 0.37) % 2.8),
-        z: -1.4 - (i % 5) * 0.65,
-        r: 0.018 + (i % 3) * 0.01,
-        speed: 0.35 + (i % 4) * 0.14,
-        phase: i * 1.3,
-      })),
-    [],
-  );
-
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
-    if (!groupRef.current) return;
-    groupRef.current.children.forEach((child, idx) => {
-      const m = motes[idx];
-      child.position.y = m.y + Math.sin(t * m.speed + m.phase) * 0.18;
-      child.position.x = m.x + Math.cos(t * m.speed * 0.7 + m.phase) * 0.12;
-    });
-  });
-
-  return (
-    <group ref={groupRef}>
-      {motes.map((m, i) => (
-        <mesh key={i} position={[m.x, m.y, m.z]}>
-          <sphereGeometry args={[m.r, 8, 8]} />
-          <meshBasicMaterial color="#FFF7E8" transparent opacity={0.48} />
+      {/* Unbleached rustic kraft baking parchment liner (for roasted & crispy sweet potato) */}
+      {showKraftPaper && (
+        <mesh geometry={paperGeo} rotation={[0, 0.14, 0]} receiveShadow>
+          <meshStandardMaterial
+            map={paperMap}
+            roughness={0.92}
+            metalness={0.0}
+            side={THREE.DoubleSide}
+          />
         </mesh>
-      ))}
+      )}
+
+      {/* Natural warm oak/walnut wooden tabletop */}
+      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.112, 0]}>
+        <circleGeometry args={[12, 64]} />
+        <meshStandardMaterial map={woodMap} roughness={0.82} metalness={0.02} />
+      </mesh>
     </group>
   );
 };
@@ -188,17 +255,20 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
   });
 
   const isCoveredByCrust = toyDef.hasCrispyShell && crustPhase !== 'shattered';
+  const showKraftPaper =
+    currentToyId === 'roasted-sweet-potato' || currentToyId === 'crispy-sweet-potato';
 
   return (
     <>
-      {/* Warm golden-hour miniature studio lighting */}
-      <ambientLight intensity={0.65} color="#FFF7EE" />
-      <hemisphereLight args={['#FFFDF9', '#EBD3BE', 0.7]} />
+      {/* Editorial Natural-Window Food Photography Lighting (raking contrast for papery skin & wet honey!) */}
+      <ambientLight intensity={0.34} color="#F7EFE4" />
+      <hemisphereLight args={['#F5F2EB', '#8A735C', 0.45]} />
 
+      {/* Main natural side-window raking key light */}
       <directionalLight
-        position={[3.4, 5.6, 4.4]}
-        intensity={1.45}
-        color="#FFF3E2"
+        position={[4.2, 4.8, 3.6]}
+        intensity={2.15}
+        color="#FFF5E6"
         castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-camera-near={1}
@@ -207,54 +277,56 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         shadow-camera-right={3.5}
         shadow-camera-top={3.5}
         shadow-camera-bottom={-3.5}
-        shadow-bias={-0.0004}
+        shadow-bias={-0.0003}
       />
 
-      {/* Soft blush fill light */}
-      <directionalLight position={[-4.2, 2.6, 2.4]} intensity={0.62} color="#FFE4E2" />
+      {/* Subtle cool natural daylight window bounce fill from left */}
+      <directionalLight position={[-4.5, 2.4, 2.2]} intensity={0.48} color="#DCE6F2" />
 
-      {/* Warm honey backlight for lush translucent rim glow */}
-      <directionalLight position={[0.2, 3.0, -4.5]} intensity={0.85} color="#FFF5E4" />
+      {/* Crisp culinary rim light to make wet caramelized syrup & peach jelly shimmer realistically */}
+      <directionalLight position={[-0.6, 3.2, -4.4]} intensity={1.05} color="#FFF0D8" />
 
-      {/* Procedural Studio Softbox Environment (100% offline-safe crisp catchlights) */}
+      {/* Realistic Studio Softbox Window Environment (crisp wet specular reflections, zero external HDRI fetch) */}
       <Environment resolution={256} frames={1}>
+        {/* Overhead natural skylight diffuser */}
         <Lightformer
           form="rect"
-          intensity={2.4}
-          color="#FFF9F0"
-          position={[0, 6, 2]}
+          intensity={1.65}
+          color="#F8F5EE"
+          position={[0, 6.5, 1.5]}
           rotation={[Math.PI / 2.2, 0, 0]}
-          scale={[8, 6, 1]}
+          scale={[7, 5, 1]}
         />
-        <Lightformer
-          form="circle"
-          intensity={1.8}
-          color="#FFE7D1"
-          position={[4.8, 3.2, 4.2]}
-          rotation={[0, -Math.PI / 4, 0]}
-          scale={5}
-        />
-        <Lightformer
-          form="circle"
-          intensity={1.35}
-          color="#FCE2EC"
-          position={[-4.8, 2.6, 3.2]}
-          rotation={[0, Math.PI / 4, 0]}
-          scale={5}
-        />
+        {/* Main bright photography window right-front */}
         <Lightformer
           form="rect"
-          intensity={1.0}
-          color="#FFFDF9"
-          position={[0, 2.2, -5.8]}
-          scale={[10, 4, 1]}
+          intensity={2.8}
+          color="#FFF8EB"
+          position={[5.5, 3.0, 3.5]}
+          rotation={[0, -Math.PI / 3, 0]}
+          scale={[4.5, 5.5, 1]}
+        />
+        {/* Subtle cool fill card left */}
+        <Lightformer
+          form="rect"
+          intensity={0.7}
+          color="#E2EAF4"
+          position={[-5.5, 2.4, 2.5]}
+          rotation={[0, Math.PI / 3, 0]}
+          scale={[4, 4, 1]}
+        />
+        {/* Warm backlight strip */}
+        <Lightformer
+          form="rect"
+          intensity={1.25}
+          color="#FFEED6"
+          position={[0, 2.6, -5.8]}
+          scale={[8, 2.2, 1]}
         />
       </Environment>
 
-      <StudioAmbientMotes />
-
       <group ref={stageGroupRef}>
-        <CeramicDisplayDish tint={toyDef.palette.plateTint} />
+        <ArtisanalStonewareStage showKraftPaper={showKraftPaper} />
 
         <SquishyToyMesh
           key={currentToyId}
@@ -275,12 +347,12 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         )}
 
         <ContactShadows
-          position={[0, 0.003, 0]}
-          opacity={0.36}
-          scale={6.2}
-          blur={2.0}
-          far={2.6}
-          color="#784A32"
+          position={[0, 0.005, 0]}
+          opacity={0.48}
+          scale={5.8}
+          blur={1.7}
+          far={2.4}
+          color="#241710"
           resolution={256}
         />
       </group>
@@ -292,10 +364,10 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         enablePan={false}
         enableDamping
         dampingFactor={0.075}
-        target={[0, 0.72, 0]}
-        minDistance={2.5}
-        maxDistance={6.2}
-        minPolarAngle={0.28}
+        target={[0, 0.62, 0]}
+        minDistance={2.35}
+        maxDistance={5.8}
+        minPolarAngle={0.22}
         maxPolarAngle={Math.PI / 2 - 0.08}
       />
     </>
@@ -319,17 +391,17 @@ export const StudioScene: React.FC = () => {
     <div
       className="studio-canvas-wrap"
       style={{
-        background: `radial-gradient(circle at 50% 36%, ${toyDef.palette.studioBgTop} 0%, ${toyDef.palette.studioBgBottom} 100%)`,
+        background: `radial-gradient(circle at 50% 34%, ${toyDef.palette.studioBgTop} 0%, ${toyDef.palette.studioBgBottom} 100%)`,
       }}
     >
       <Canvas
         shadows="percentage"
         dpr={[1, 2]}
-        camera={{ position: [0.22, 1.84, 3.68], fov: 34, near: 0.1, far: 40 }}
+        camera={{ position: [0.32, 1.72, 3.52], fov: 32, near: 0.1, far: 40 }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.08,
+          toneMappingExposure: 1.04,
           powerPreference: 'high-performance',
         }}
       >

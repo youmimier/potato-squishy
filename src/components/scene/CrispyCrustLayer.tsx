@@ -208,7 +208,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       1.0,
       shellPhysics,
     );
-    integrityRef.current = Math.max(0, integrityRef.current - 0.42);
+    integrityRef.current = Math.max(0, integrityRef.current - 0.66);
 
     if (integrityRef.current <= 0.01) {
       triggerShatter(worldPt, true);
@@ -597,13 +597,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           <meshPhysicalMaterial
             map={crackCanvas.colorTexture}
             bumpMap={crackCanvas.bumpTexture}
-            bumpScale={0.055}
-            roughness={0.14}
-            metalness={0.02}
+            bumpScale={0.06}
+            roughness={0.07}
+            metalness={0.0}
+            ior={1.52}
             clearcoat={1.0}
-            clearcoatRoughness={0.08}
+            clearcoatRoughness={0.05}
             transparent
-            opacity={0.86}
+            opacity={0.74}
             side={THREE.DoubleSide}
           />
         </mesh>

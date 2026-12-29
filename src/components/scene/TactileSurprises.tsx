@@ -387,31 +387,31 @@ export const SurpriseParticleSystem: React.FC<{
       m.position.copy(p.pos);
 
       if (p.kind === 'steam') {
-        const s = p.baseScale * (0.65 + t * 1.65);
-        m.scale.set(s, s * 1.15, s);
-        mat.color.set('#FFF9F0');
-        mat.opacity = Math.sin(t * Math.PI) * 0.42;
-        mat.roughness = 0.9;
+        const s = p.baseScale * (0.75 + t * 2.1);
+        m.scale.set(s * 0.9, s * 1.4, s * 0.9);
+        mat.color.set('#F5F0E8');
+        mat.opacity = Math.sin(t * Math.PI) * 0.2;
+        mat.roughness = 0.95;
         mat.clearcoat = 0;
       } else if (p.kind === 'bubble') {
         const popScale = t > 0.85 ? 1 + (t - 0.85) * 3 : Math.min(1, t * 5);
         m.scale.setScalar(p.baseScale * popScale);
-        mat.color.set('#F5ECFF');
-        mat.opacity = (1 - t) * 0.76;
+        mat.color.set('#EFE8F5');
+        mat.opacity = (1 - t) * 0.56;
         mat.roughness = 0.05;
         mat.clearcoat = 1;
       } else if (p.kind === 'honey') {
         m.scale.setScalar(p.baseScale * (1 - t * 0.45));
-        mat.color.set('#FFC55A');
-        mat.opacity = (1 - t * 0.7) * 0.9;
-        mat.roughness = 0.08;
+        mat.color.set('#C46710');
+        mat.opacity = (1 - t * 0.7) * 0.88;
+        mat.roughness = 0.05;
         mat.clearcoat = 1;
       } else {
         // Peach translucent dewdrop
-        m.scale.set(p.baseScale * 0.9, p.baseScale * 1.2, p.baseScale * 0.9);
-        mat.color.set('#FFD4D9');
-        mat.opacity = (1 - t * 0.6) * 0.88;
-        mat.roughness = 0.04;
+        m.scale.set(p.baseScale * 0.85, p.baseScale * 1.15, p.baseScale * 0.85);
+        mat.color.set('#F2D8DA');
+        mat.opacity = (1 - t * 0.6) * 0.76;
+        mat.roughness = 0.03;
         mat.clearcoat = 1;
       }
     }

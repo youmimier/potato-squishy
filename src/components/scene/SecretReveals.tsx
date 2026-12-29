@@ -34,16 +34,14 @@ export const SecretReveals: React.FC<SecretRevealsProps> = ({
       {toyId === 'roasted-sweet-potato' && (
         <>
           <PeelPatch deformer={deformer} active={has('rsp-peel')} />
-          <HoneyBlob deformer={deformer} active={has('rsp-core')} anchor={[0, 0.74, 0.6]} />
-          <HeartSprite active={has('rsp-hidden')} color="#FFB347" />
+          <HoneyBlob deformer={deformer} active={has('rsp-core')} anchor={[0.05, 0.72, 0.58]} />
         </>
       )}
 
       {/* ==================== 脆皮红薯 ==================== */}
       {toyId === 'crispy-sweet-potato' && (
         <>
-          <HoneyBlob deformer={deformer} active={has('csp-core')} anchor={[0, 0.8, 0.58]} />
-          <HeartSprite active={has('csp-hidden')} color="#FFD36B" />
+          <HoneyBlob deformer={deformer} active={has('csp-core')} anchor={[0.05, 0.76, 0.56]} />
         </>
       )}
 
@@ -53,7 +51,6 @@ export const SecretReveals: React.FC<SecretRevealsProps> = ({
           <SmoothCreamCap deformer={deformer} active={has('pyc-peel')} />
           <CreamSwirl deformer={deformer} active={has('pyc-shape')} />
           <CutPlane toyId={toyId} active={cutActive} bobaPopped={has('pyc-core')} />
-          <HeartSprite active={has('pyc-hidden')} color="#F59BB8" />
         </>
       )}
 
@@ -61,7 +58,6 @@ export const SecretReveals: React.FC<SecretRevealsProps> = ({
       {toyId === 'peach-jelly' && (
         <>
           <CutPlane toyId={toyId} active={cutActive} bobaPopped={has('pj-core')} />
-          <HeartSprite active={has('pj-hidden')} color="#F26F82" />
         </>
       )}
     </group>
@@ -128,31 +124,29 @@ const PeelPatch: React.FC<{ deformer: SoftBodyDeformer; active: boolean }> = ({
   return (
     <group ref={anchorRef}>
       <group ref={growRef}>
-        {/* 深色焦皮边缘 */}
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-          <torusGeometry args={[0.33, 0.045, 12, 32]} />
-          <meshStandardMaterial color="#7A3A24" roughness={0.85} />
+        {/* 深紫焦皮翻卷边缘 */}
+        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
+          <torusGeometry args={[0.31, 0.036, 12, 32]} />
+          <meshStandardMaterial color="#3F1916" roughness={0.92} />
         </mesh>
-        {/* 金黄流蜜薯肉 */}
-        <mesh scale={[0.36, 0.1, 0.3]} position={[0, 0.02, 0]}>
+        {/* 真实深金橙湿润窑烤薯肉 */}
+        <mesh scale={[0.34, 0.085, 0.28]} position={[0, 0.018, 0]}>
           <sphereGeometry args={[1, 24, 16]} />
           <meshPhysicalMaterial
-            color="#FFD27A"
-            roughness={0.22}
-            clearcoat={0.9}
-            clearcoatRoughness={0.12}
-            emissive="#F2A93B"
-            emissiveIntensity={0.16}
+            color="#E3891E"
+            roughness={0.28}
+            clearcoat={0.78}
+            clearcoatRoughness={0.16}
           />
         </mesh>
-        {/* 蜜汁高光小滴 */}
-        <mesh position={[0.12, 0.075, 0.08]} scale={[0.07, 0.035, 0.07]}>
+        {/* 焦糖流油亮滴 */}
+        <mesh position={[0.11, 0.068, 0.07]} scale={[0.065, 0.028, 0.065]}>
           <sphereGeometry args={[1, 12, 10]} />
-          <meshPhysicalMaterial color="#FFE9A8" roughness={0.05} clearcoat={1} />
+          <meshPhysicalMaterial color="#B95C10" roughness={0.05} clearcoat={1} />
         </mesh>
-        <mesh position={[-0.1, 0.07, -0.05]} scale={[0.05, 0.03, 0.05]}>
+        <mesh position={[-0.09, 0.062, -0.05]} scale={[0.045, 0.024, 0.045]}>
           <sphereGeometry args={[1, 12, 10]} />
-          <meshPhysicalMaterial color="#FFE9A8" roughness={0.05} clearcoat={1} />
+          <meshPhysicalMaterial color="#C96B16" roughness={0.05} clearcoat={1} />
         </mesh>
       </group>
     </group>
@@ -174,25 +168,25 @@ const HoneyBlob: React.FC<{
   return (
     <group ref={anchorRef}>
       <group ref={growRef}>
-        <mesh scale={[0.2, 0.15, 0.13]} position={[0, 0.02, 0]}>
+        <mesh scale={[0.17, 0.12, 0.11]} position={[0, 0.015, 0]}>
           <sphereGeometry args={[1, 20, 16]} />
           <meshPhysicalMaterial
-            color="#FFC24D"
-            roughness={0.06}
+            color="#C96A12"
+            roughness={0.05}
             clearcoat={1}
-            clearcoatRoughness={0.04}
-            emissive="#F09A2A"
-            emissiveIntensity={0.18}
+            clearcoatRoughness={0.03}
+            transmission={0.35}
+            thickness={0.4}
           />
         </mesh>
-        {/* 缓缓垂下的蜜滴 */}
-        <mesh position={[0.02, -0.14, 0.02]} scale={[0.065, 0.12, 0.065]}>
+        {/* 缓缓垂下的深琥珀焦糖蜜油 */}
+        <mesh position={[0.02, -0.12, 0.02]} scale={[0.052, 0.105, 0.052]}>
           <sphereGeometry args={[1, 14, 12]} />
-          <meshPhysicalMaterial color="#FFB93E" roughness={0.06} clearcoat={1} />
+          <meshPhysicalMaterial color="#B5580C" roughness={0.04} clearcoat={1} />
         </mesh>
-        <mesh position={[-0.1, -0.07, 0.03]} scale={[0.04, 0.075, 0.04]}>
+        <mesh position={[-0.085, -0.06, 0.025]} scale={[0.034, 0.068, 0.034]}>
           <sphereGeometry args={[1, 12, 10]} />
-          <meshPhysicalMaterial color="#FFD06A" roughness={0.06} clearcoat={1} />
+          <meshPhysicalMaterial color="#D47A1C" roughness={0.04} clearcoat={1} />
         </mesh>
       </group>
     </group>
@@ -289,37 +283,37 @@ const CutPlane: React.FC<{
 
   const boba = useMemo(
     () => [
-      { x: -0.3, y: 0.18 },
-      { x: 0.26, y: 0.24 },
-      { x: 0.05, y: -0.06 },
-      { x: -0.22, y: -0.26 },
-      { x: 0.3, y: -0.2 },
+      { x: -0.22, y: 0.14 },
+      { x: 0.2, y: 0.18 },
+      { x: 0.04, y: -0.04 },
+      { x: -0.16, y: -0.2 },
+      { x: 0.22, y: -0.15 },
     ],
     [],
   );
 
   return (
-    <group ref={growRef} position={[0, 0.72, 0.42]}>
+    <group ref={growRef} position={[0, 0.72, 1.02]}>
       {isPurple ? (
         <>
           {/* 外层：紫薯泥 */}
           <mesh>
-            <circleGeometry args={[0.82, 40]} />
+            <circleGeometry args={[0.62, 40]} />
             <meshStandardMaterial color="#B796DC" roughness={0.6} />
           </mesh>
           {/* 中层：香草奶油 */}
           <mesh position={[0, 0, 0.006]}>
-            <circleGeometry args={[0.58, 36]} />
+            <circleGeometry args={[0.44, 36]} />
             <meshStandardMaterial color="#FFF6EC" roughness={0.5} />
           </mesh>
           {/* 内层：麻薯芯 */}
           <mesh position={[0, 0, 0.012]}>
-            <circleGeometry args={[0.32, 30]} />
+            <circleGeometry args={[0.24, 30]} />
             <meshStandardMaterial color="#F7E3B5" roughness={0.55} />
           </mesh>
           {/* 切面外圈 */}
           <mesh position={[0, 0, 0.004]}>
-            <torusGeometry args={[0.82, 0.035, 10, 40]} />
+            <torusGeometry args={[0.62, 0.03, 10, 40]} />
             <meshStandardMaterial color="#8D69B8" roughness={0.5} />
           </mesh>
         </>
@@ -327,7 +321,7 @@ const CutPlane: React.FC<{
         <>
           {/* 外层：透亮果冻 */}
           <mesh>
-            <circleGeometry args={[0.78, 40]} />
+            <circleGeometry args={[0.62, 40]} />
             <meshPhysicalMaterial
               color="#FFD9D2"
               roughness={0.12}
@@ -338,19 +332,19 @@ const CutPlane: React.FC<{
           </mesh>
           {/* 内层：粉嫩果肉 */}
           <mesh position={[0, 0, 0.006]}>
-            <circleGeometry args={[0.56, 36]} />
+            <circleGeometry args={[0.44, 36]} />
             <meshPhysicalMaterial color="#FFB3B8" roughness={0.2} clearcoat={0.7} />
           </mesh>
           {/* 切面外圈 */}
           <mesh position={[0, 0, 0.004]}>
-            <torusGeometry args={[0.78, 0.03, 10, 40]} />
+            <torusGeometry args={[0.62, 0.028, 10, 40]} />
             <meshStandardMaterial color="#F18E93" roughness={0.4} />
           </mesh>
           {/* 爆珠：戳破后消失 */}
           {!bobaPopped &&
             boba.map((b, i) => (
               <mesh key={i} position={[b.x, b.y, 0.03]}>
-                <sphereGeometry args={[0.075, 14, 12]} />
+                <sphereGeometry args={[0.06, 14, 12]} />
                 <meshPhysicalMaterial
                   color="#5A3A2E"
                   roughness={0.12}
@@ -361,58 +355,6 @@ const CutPlane: React.FC<{
             ))}
         </>
       )}
-    </group>
-  );
-};
-
-/* ------------------------------------------------------------------ */
-/* 藏：浮在玩具上方的爱心彩蛋                                           */
-/* ------------------------------------------------------------------ */
-
-function createHeartTexture(color: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, 128, 128);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(64, 112);
-  ctx.bezierCurveTo(20, 80, 12, 52, 30, 36);
-  ctx.bezierCurveTo(44, 24, 60, 30, 64, 46);
-  ctx.bezierCurveTo(68, 30, 84, 24, 98, 36);
-  ctx.bezierCurveTo(116, 52, 108, 80, 64, 112);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  ctx.beginPath();
-  ctx.ellipse(46, 48, 10, 6, -0.5, 0, Math.PI * 2);
-  ctx.fill();
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-const HeartSprite: React.FC<{ active: boolean; color: string }> = ({ active, color }) => {
-  const spriteRef = useRef<THREE.Sprite>(null);
-  const texture = useMemo(() => createHeartTexture(color), [color]);
-  const growRef = useGrow(active, 6);
-
-  useEffect(() => {
-    return () => texture.dispose();
-  }, [texture]);
-
-  useFrame((state) => {
-    if (!spriteRef.current) return;
-    const t = state.clock.elapsedTime;
-    spriteRef.current.position.y = 2.05 + Math.sin(t * 2.2) * 0.07;
-  });
-
-  return (
-    <group ref={growRef}>
-      <sprite ref={spriteRef} position={[0, 2.05, 0]} scale={[0.52, 0.52, 0.52]}>
-        <spriteMaterial map={texture} transparent depthWrite={false} />
-      </sprite>
     </group>
   );
 };

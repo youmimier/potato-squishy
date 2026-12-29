@@ -13,8 +13,6 @@ import { SECRET_MAP, getHiddenSecret, getRegularSecrets } from '../../data/secre
 import {
   SurpriseBurstRequest,
   SurpriseParticleSystem,
-  ToyKawaiiFace,
-  WarmButterPatAccent,
 } from './TactileSurprises';
 import { SecretReveals } from './SecretReveals';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
@@ -105,8 +103,8 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         });
       }
 
-      // 切面类秘密：短暂展示切面
-      if (secretId === 'pyc-core' || secretId === 'pj-peel') {
+      // 切面类秘密：短暂展示切面（戳破爆珠时重新展示切面）
+      if (secretId === 'pyc-core' || secretId === 'pj-peel' || secretId === 'pj-core') {
         setCutActive(true);
         if (cutTimerRef.current) window.clearTimeout(cutTimerRef.current);
         cutTimerRef.current = window.setTimeout(() => setCutActive(false), 4200);
@@ -114,6 +112,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
       // 摇晃脱模：整颗果冻弹起
       if (secretId === 'pj-shape') {
+        asmrAudio.playShake();
         deformer.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 2.6);
         hopVelRef.current = 2.4;
       }
@@ -130,7 +129,8 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   useEffect(() => {
     return () => {
       geometry.dispose();
-      textures.bumpMap.dispose();
+      textures.map?.dispose();
+      textures.normalMap.dispose();
       textures.roughnessMap.dispose();
     };
   }, [geometry, textures]);
@@ -413,7 +413,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       const lp = localHitPointRef.current;
       if (holdTimeRef.current > 1.05) {
         if (toyId === 'roasted-sweet-potato' && !discoveredSecrets['rsp-core']) {
-          if (Math.hypot(lp.x, lp.z) < 0.8 && lp.y > 0.3) {
+          if (Math.hypot(lp.x, lp.z) < 1.0 && lp.y > 0.25) {
             triggerSecret('rsp-core', {
               kind: 'honey',
               origin: lp.clone(),
@@ -425,7 +425,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
           crustPhase === 'shattered' &&
           !discoveredSecrets['csp-core']
         ) {
-          if (Math.hypot(lp.x, lp.z) < 0.85 && lp.y > 0.25) {
+          if (Math.hypot(lp.x, lp.z) < 1.0 && lp.y > 0.25) {
             triggerSecret('csp-core', {
               kind: 'honey',
               origin: lp.clone(),
@@ -433,7 +433,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
             });
           }
         } else if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-shape']) {
-          if (lp.y > 0.9) {
+          if (lp.y > 1.0) {
             triggerSecret('pyc-shape', {
               kind: 'bubble',
               origin: lp.clone(),
@@ -549,69 +549,67 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const materialProps = useMemo(() => {
     if (toyId === 'roasted-sweet-potato') {
+      // 1:1 Photorealistic oven-baked sweet potato:
+      // Dry papery maroon-mahogany skin (roughness 0.88) contrasting with wet glossy caramelized honey syrup (0.06)!
       return {
         vertexColors: true,
-        roughness: 0.7,
-        metalness: 0.0,
-        bumpMap: textures.bumpMap,
-        bumpScale: 0.026,
+        map: textures.map,
+        normalMap: textures.normalMap,
+        normalScale: new THREE.Vector2(1.4, 1.4),
+        roughness: 1.0,
         roughnessMap: textures.roughnessMap,
-        clearcoat: 0.2,
-        clearcoatRoughness: 0.38,
-        sheen: 0.52,
-        sheenRoughness: 0.72,
-        sheenColor: new THREE.Color('#F7D2A3'),
+        metalness: 0.0,
+        clearcoat: 0.14,
+        clearcoatRoughness: 0.42,
       };
     }
 
     if (toyId === 'crispy-sweet-potato') {
+      // 1:1 Peeled moist fibrous golden-orange baked honey sweet potato core
       return {
         vertexColors: true,
-        roughness: 0.2,
-        metalness: 0.0,
-        bumpMap: textures.bumpMap,
-        bumpScale: 0.012,
+        map: textures.map,
+        normalMap: textures.normalMap,
+        normalScale: new THREE.Vector2(1.05, 1.05),
+        roughness: 0.92,
         roughnessMap: textures.roughnessMap,
-        clearcoat: 0.94,
-        clearcoatRoughness: 0.12,
-        sheen: 0.48,
-        sheenRoughness: 0.42,
-        sheenColor: new THREE.Color('#FFF2BF'),
+        metalness: 0.0,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.18,
       };
     }
 
     if (toyId === 'purple-yam-cream') {
+      // Real Japanese pâtisserie purple sweet potato paste & fresh Chantilly cream
       return {
         vertexColors: true,
-        roughness: 0.4,
-        metalness: 0.0,
-        bumpMap: textures.bumpMap,
-        bumpScale: 0.015,
+        normalMap: textures.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.62,
         roughnessMap: textures.roughnessMap,
-        clearcoat: 0.26,
-        clearcoatRoughness: 0.34,
-        sheen: 0.84,
-        sheenRoughness: 0.5,
-        sheenColor: new THREE.Color('#FFF8F2'),
+        metalness: 0.0,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.48,
+        sheen: 0.45,
+        sheenRoughness: 0.7,
+        sheenColor: new THREE.Color('#F2E9DF'),
       };
     }
 
-    // Peach Jelly: extra crystal-clear juicy glow
+    // Real chilled Japanese Hakuto white-peach konjac jelly
     return {
       vertexColors: true,
-      roughness: 0.055,
+      normalMap: textures.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.06,
       metalness: 0.0,
-      bumpMap: textures.bumpMap,
-      bumpScale: 0.008,
-      transmission: 0.56,
-      thickness: 1.6,
-      ior: 1.38,
-      attenuationColor: new THREE.Color('#FF9AA5'),
-      attenuationDistance: 1.8,
+      transmission: 0.64,
+      thickness: 1.75,
+      ior: 1.36,
+      attenuationColor: new THREE.Color('#E88F96'),
+      attenuationDistance: 1.9,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.035,
-      sheen: 0.26,
-      sheenColor: new THREE.Color('#FFF4F4'),
+      clearcoatRoughness: 0.03,
     };
   }, [textures, toyId]);
 
@@ -627,17 +625,10 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         <meshPhysicalMaterial {...materialProps} />
       </mesh>
 
-      {/* Surface-tracked reactive kawaii face (hidden inside Crispy Shell until shattered!) */}
-      <ToyKawaiiFace toyId={toyId} deformer={deformer} visible={!coveredByCrust} />
+      {/* Subtle realistic botanical mint garnish ONLY on chilled White Peach Jelly */}
+      {toyId === 'peach-jelly' && <RealisticMintGarnish deformer={deformer} />}
 
-      {/* Bespoke surface-tracked miniature craft accents */}
-      {toyId === 'roasted-sweet-potato' && <WarmButterPatAccent deformer={deformer} />}
-      {toyId === 'peach-jelly' && <PeachLeafAccent deformer={deformer} />}
-      {toyId === 'purple-yam-cream' && (
-        <CreamPearlAccents deformer={deformer} smile={Boolean(discoveredSecrets['pyc-hidden'])} />
-      )}
-
-      {/* V2 秘密揭示物：剥开的薯肉 / 流心蜜 / 切面 / 奶油花 / 爱心彩蛋 */}
+      {/* V2 秘密揭示物：剥开的薯肉 / 流心蜜 / 切面 / 奶油花 */}
       <SecretReveals
         toyId={toyId}
         deformer={deformer}
@@ -645,18 +636,18 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         cutActive={cutActive}
       />
 
-      {/* Physics-driven real-time tactile surprise particles */}
+      {/* Physics-driven real-time tactile vapor / honey / condensation FX */}
       <SurpriseParticleSystem burstQueueRef={burstQueueRef} />
     </group>
   );
 };
 
 /**
- * Two cute translucent mint-green jelly leaves glued dynamically to the peach crown.
+ * Tiny realistic botanical mint garnish perched naturally on the chilled Hakuto White Peach Jelly.
  */
-const PeachLeafAccent: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
+const RealisticMintGarnish: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
   const leafGroupRef = useRef<THREE.Group>(null);
-  const basePos = useMemo(() => new THREE.Vector3(0.04, 1.82, -0.06), []);
+  const basePos = useMemo(() => new THREE.Vector3(0.04, 1.78, -0.05), []);
   const anchorIdx = useMemo(() => deformer.findNearestVertex(basePos), [deformer, basePos]);
   const livePos = useMemo(() => new THREE.Vector3(), []);
   const dispScratch = useMemo(() => new THREE.Vector3(), []);
@@ -665,113 +656,24 @@ const PeachLeafAccent: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer })
     if (!leafGroupRef.current) return;
     deformer.getLiveVertexPosition(anchorIdx, livePos);
     deformer.getVertexDisplacement(anchorIdx, dispScratch);
-    leafGroupRef.current.position.set(livePos.x, livePos.y + 0.03, livePos.z);
+    leafGroupRef.current.position.set(livePos.x, livePos.y + 0.02, livePos.z);
     leafGroupRef.current.rotation.set(
-      0.15 + dispScratch.z * 1.15 + deformer.currentWobble * 0.28,
+      0.15 + dispScratch.z * 1.1 + deformer.currentWobble * 0.26,
       0.4,
-      -0.1 - dispScratch.x * 1.15,
+      -0.1 - dispScratch.x * 1.1,
     );
   });
 
   return (
     <group ref={leafGroupRef} position={[basePos.x, basePos.y, basePos.z]} rotation={[0.15, 0.4, -0.1]}>
-      <mesh position={[0.16, 0.02, 0.05]} rotation={[0.35, 0.2, -0.55]} scale={[0.24, 0.06, 0.13]} castShadow>
-        <sphereGeometry args={[1, 20, 14]} />
-        <meshPhysicalMaterial
-          color="#96CF9B"
-          roughness={0.12}
-          clearcoat={0.95}
-          transmission={0.38}
-          thickness={0.4}
-        />
+      <mesh position={[0.12, 0.015, 0.04]} rotation={[0.32, 0.2, -0.5]} scale={[0.18, 0.02, 0.09]} castShadow>
+        <sphereGeometry args={[1, 18, 12]} />
+        <meshStandardMaterial color="#3B6138" roughness={0.62} />
       </mesh>
-      <mesh position={[-0.14, 0.0, -0.02]} rotation={[0.2, -0.4, 0.62]} scale={[0.18, 0.05, 0.1]} castShadow>
-        <sphereGeometry args={[1, 20, 14]} />
-        <meshPhysicalMaterial
-          color="#A9DBA4"
-          roughness={0.14}
-          clearcoat={0.9}
-          transmission={0.38}
-          thickness={0.4}
-        />
+      <mesh position={[-0.1, 0.005, -0.02]} rotation={[0.2, -0.4, 0.56]} scale={[0.13, 0.018, 0.07]} castShadow>
+        <sphereGeometry args={[1, 18, 12]} />
+        <meshStandardMaterial color="#4B7245" roughness={0.64} />
       </mesh>
-    </group>
-  );
-};
-
-/**
- * Tiny dainty pearl-sugar accents glued to live purple yam cream vertices.
- */
-const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer; smile?: boolean }> = ({
-  deformer,
-  smile = false,
-}) => {
-  const pearlSpecs = useMemo(
-    () => [
-      { pos: new THREE.Vector3(0.52, 0.92, 0.48), r: 0.045, color: '#FFF8EE' },
-      { pos: new THREE.Vector3(-0.46, 0.85, 0.56), r: 0.038, color: '#F6D7DF' },
-      { pos: new THREE.Vector3(0.18, 1.18, 0.42), r: 0.042, color: '#F7E3B5' },
-      { pos: new THREE.Vector3(-0.32, 1.12, -0.34), r: 0.036, color: '#FFF8EE' },
-      { pos: new THREE.Vector3(0.44, 0.76, -0.42), r: 0.04, color: '#E8D7F7' },
-    ],
-    [],
-  );
-
-  // 隐藏彩蛋「糖珠笑脸」：五颗糖珠排成眼睛 + 微笑弧线
-  const smileTargets = useMemo(
-    () => [
-      new THREE.Vector3(-0.24, 0.92, 0.82),
-      new THREE.Vector3(0.24, 0.92, 0.82),
-      new THREE.Vector3(-0.16, 0.72, 0.88),
-      new THREE.Vector3(0.0, 0.66, 0.9),
-      new THREE.Vector3(0.16, 0.72, 0.88),
-    ],
-    [],
-  );
-
-  const anchorIndices = useMemo(
-    () => pearlSpecs.map((p) => deformer.findNearestVertex(p.pos)),
-    [deformer, pearlSpecs],
-  );
-  const meshRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const livePos = useMemo(() => new THREE.Vector3(), []);
-  const liveNorm = useMemo(() => new THREE.Vector3(), []);
-
-  useFrame((_, rawDelta) => {
-    const dt = Math.min(rawDelta, 0.05);
-    for (let i = 0; i < pearlSpecs.length; i++) {
-      const m = meshRefs.current[i];
-      if (!m) continue;
-      if (smile) {
-        m.position.lerp(smileTargets[i], Math.min(1, dt * 6));
-      } else {
-        deformer.getLiveVertexPosition(anchorIndices[i], livePos);
-        deformer.getLiveVertexNormal(anchorIndices[i], liveNorm);
-        m.position.copy(livePos).addScaledVector(liveNorm, pearlSpecs[i].r * 0.55);
-      }
-    }
-  });
-
-  return (
-    <group>
-      {pearlSpecs.map((p, i) => (
-        <mesh
-          key={i}
-          ref={(el) => {
-            meshRefs.current[i] = el;
-          }}
-          position={[p.pos.x, p.pos.y, p.pos.z]}
-          castShadow
-        >
-          <sphereGeometry args={[p.r, 14, 12]} />
-          <meshPhysicalMaterial
-            color={p.color}
-            roughness={0.16}
-            metalness={0.12}
-            clearcoat={0.95}
-          />
-        </mesh>
-      ))}
     </group>
   );
 };

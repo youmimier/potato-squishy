@@ -42,9 +42,9 @@ export class CrustCrackCanvas {
   }
 
   public clear(): void {
-    // Base translucent warm golden caramel tint (no cracks yet)
+    // Realistic translucent caramelized sugar / rock-candy amber base
     this.colorCtx.clearRect(0, 0, this.width, this.height);
-    this.colorCtx.fillStyle = '#F0A44B';
+    this.colorCtx.fillStyle = '#C9751F';
     this.colorCtx.fillRect(0, 0, this.width, this.height);
 
     // Subtle handcrafted dipped-wax micro bubbles
@@ -225,7 +225,7 @@ export interface SparkleDustParticle {
   size: number;
 }
 
-const SHARD_COLORS = ['#E8983C', '#F2AF52', '#D8822E', '#F8C673', '#E49034', '#F5BC62'];
+const SHARD_COLORS = ['#C9721C', '#D68228', '#B86114', '#E09538', '#C46C18', '#D9892E'];
 
 /**
  * Generates 6 distinct irregular beveled polygonal 3D wax-crust shard geometries
