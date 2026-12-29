@@ -1,0 +1,682 @@
+import type { MaterialKind } from '../types/toy';
+
+/**
+ * Procedural Layered ASMR Audio Engine (Web Audio API).
+ *
+ * Synthesizes tactile, velocity- & force-sensitive sounds for:
+ * - Soft roasted sweet potato (warm low-frequency doughy squish & slow air release)
+ * - Crispy caramel wax shell (taps, branching crackle snaps, shatter shower, ceramic clinks, shard crunch, sweeping)
+ * - Purple yam cream (velvety aerated micro-foam squish & silky pull)
+ * - Peach jelly (juicy wet slap & elastic pitch-wobble boing)
+ *
+ * Includes polyphony limiting, randomized micro-variations (never robotic),
+ * subtle cozy room convolution reverb, and master soft limiting to prevent clipping.
+ */
+class AsmrAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private reverbNode: ConvolverNode | null = null;
+  private reverbGain: GainNode | null = null;
+
+  private whiteBuf: AudioBuffer | null = null;
+  private pinkBuf: AudioBuffer | null = null;
+  private brownBuf: AudioBuffer | null = null;
+
+  private ambienceNodes: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
+
+  private volume = 0.82;
+  private muted = false;
+  private ambienceEnabled = false;
+
+  private activeVoices = 0;
+  private readonly maxVoices = 16;
+  private lastTriggerTimes = new Map<string, number>();
+
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+
+      this.ctx = new AudioCtx();
+
+      const compressor = this.ctx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.14;
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = 1.0;
+
+      // Subtle cozy miniature-studio room ambience reverb
+      this.reverbNode = this.ctx.createConvolver();
+      this.reverbNode.buffer = this.createRoomImpulse(this.ctx, 0.42, 3.2);
+      this.reverbGain = this.ctx.createGain();
+      this.reverbGain.gain.value = 0.16;
+
+      this.sfxBus.connect(compressor);
+      this.sfxBus.connect(this.reverbNode);
+      this.reverbNode.connect(this.reverbGain);
+      this.reverbGain.connect(compressor);
+
+      compressor.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
+
+      this.buildNoiseBuffers(this.ctx);
+
+      if (this.ambienceEnabled) {
+        this.startAmbience();
+      }
+    }
+
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+
+    return this.ctx;
+  }
+
+  private buildNoiseBuffers(ctx: AudioContext): void {
+    const length = ctx.sampleRate * 2;
+    this.whiteBuf = ctx.createBuffer(1, length, ctx.sampleRate);
+    this.pinkBuf = ctx.createBuffer(1, length, ctx.sampleRate);
+    this.brownBuf = ctx.createBuffer(1, length, ctx.sampleRate);
+
+    const w = this.whiteBuf.getChannelData(0);
+    const p = this.pinkBuf.getChannelData(0);
+    const b = this.brownBuf.getChannelData(0);
+
+    let b0 = 0,
+      b1 = 0,
+      b2 = 0,
+      b3 = 0,
+      b4 = 0,
+      b5 = 0,
+      b6 = 0;
+    let lastBrown = 0;
+
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      w[i] = white;
+
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.969 * b2 + white * 0.153852;
+      b3 = 0.8665 * b3 + white * 0.3104856;
+      b4 = 0.55 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.016898;
+      p[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
+
+      lastBrown = (lastBrown + 0.025 * white) / 1.025;
+      b[i] = lastBrown * 3.4;
+    }
+  }
+
+  private createRoomImpulse(ctx: AudioContext, duration: number, decay: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * duration);
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        const env = Math.pow(1 - i / length, decay);
+        data[i] = (Math.random() * 2 - 1) * env * 0.55;
+      }
+    }
+    return impulse;
+  }
+
+  public setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  public setAmbienceEnabled(enabled: boolean): void {
+    this.ambienceEnabled = enabled;
+    if (enabled) {
+      if (this.ctx) this.startAmbience();
+    } else {
+      this.stopAmbience();
+    }
+  }
+
+  private startAmbience(): void {
+    if (!this.ctx || !this.masterGain || this.ambienceNodes) return;
+    const now = this.ctx.currentTime;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.045, now + 1.4);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 420;
+
+    // Cozy warm major-7th lo-fi drone chord (F3, A3, C4, E4)
+    const freqs = [174.61, 220.0, 261.63, 329.63];
+    const oscs = freqs.map((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = freq;
+      osc.detune.value = (idx - 1.5) * 4;
+      osc.connect(filter);
+      osc.start(now);
+      return osc;
+    });
+
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    this.ambienceNodes = { oscs, gain };
+  }
+
+  private stopAmbience(): void {
+    if (!this.ambienceNodes || !this.ctx) return;
+    const { oscs, gain } = this.ambienceNodes;
+    const now = this.ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0.0001, now, 0.2);
+    setTimeout(() => {
+      oscs.forEach((o) => {
+        try {
+          o.stop();
+          o.disconnect();
+        } catch {
+          // ignore
+        }
+      });
+      gain.disconnect();
+    }, 550);
+    this.ambienceNodes = null;
+  }
+
+  private canTrigger(channel: string, minIntervalMs: number): boolean {
+    if (this.muted || this.activeVoices >= this.maxVoices) return false;
+    const now = performance.now();
+    const last = this.lastTriggerTimes.get(channel) ?? 0;
+    if (now - last < minIntervalMs) return false;
+    this.lastTriggerTimes.set(channel, now);
+    return true;
+  }
+
+  private trackVoice(durationSec: number): void {
+    this.activeVoices++;
+    setTimeout(() => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    }, durationSec * 1000 + 30);
+  }
+
+  private spawnNoise(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    duration: number,
+    startOffset = 0,
+  ): AudioBufferSourceNode {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const randomStart = Math.random() * Math.max(0.1, buffer.duration - duration);
+    src.start(ctx.currentTime + startOffset, randomStart, duration);
+    return src;
+  }
+
+  /**
+   * Primary squish / press sound, dynamically shaped by material and force.
+   */
+  public playSquish(material: MaterialKind, force = 0.65): void {
+    if (!this.canTrigger(`squish-${material}`, 75)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.brownBuf || !this.pinkBuf || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const f = Math.max(0.15, Math.min(1, force));
+    const jitter = 0.92 + Math.random() * 0.16;
+
+    if (material === 'soft-dough') {
+      // Warm low-mid muffled dough squeeze + pillowy thump
+      const dur = 0.22 + f * 0.14;
+      this.trackVoice(dur);
+
+      const noise = this.spawnNoise(ctx, this.brownBuf, dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(160 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime((310 + f * 180) * jitter, now + dur * 0.35);
+      bp.frequency.exponentialRampToValueAtTime(115 * jitter, now + dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.32 * f, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      noise.connect(bp).connect(gain).connect(this.sfxBus);
+
+      // Soft warm sub-thump
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(92 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.13);
+      const oGain = ctx.createGain();
+      oGain.gain.setValueAtTime(0.22 * f, now);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(oGain).connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } else if (material === 'cream') {
+      // Silky airy whipped cream squish with delicate micro-bubbles
+      const dur = 0.24 + f * 0.12;
+      this.trackVoice(dur);
+
+      const noise = this.spawnNoise(ctx, this.pinkBuf, dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.4;
+      bp.frequency.setValueAtTime(460 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime((1150 + f * 400) * jitter, now + dur * 0.45);
+      bp.frequency.exponentialRampToValueAtTime(380 * jitter, now + dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.24 * f, now + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      noise.connect(bp).connect(gain).connect(this.sfxBus);
+
+      // Delicate creamy bubble pop
+      const pop = ctx.createOscillator();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(340 * jitter, now + 0.03);
+      pop.frequency.exponentialRampToValueAtTime(720 * jitter, now + 0.085);
+      const pGain = ctx.createGain();
+      pGain.gain.setValueAtTime(0.001, now + 0.03);
+      pGain.gain.linearRampToValueAtTime(0.09 * f, now + 0.045);
+      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      pop.connect(pGain).connect(this.sfxBus);
+      pop.start(now + 0.03);
+      pop.stop(now + 0.1);
+    } else if (material === 'jelly') {
+      // Juicy wet contact slap + bouncy elastic boing wobble
+      const dur = 0.34;
+      this.trackVoice(dur);
+
+      // Wet contact sheen
+      const slap = this.spawnNoise(ctx, this.pinkBuf, 0.08);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.value = 1450 * jitter;
+      hp.Q.value = 2.1;
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.18 * f, now);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      slap.connect(hp).connect(sGain).connect(this.sfxBus);
+
+      // Elastic Q-bounce wobble
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+
+      osc.type = 'sine';
+      const baseFreq = (175 + f * 55) * jitter;
+      osc.frequency.setValueAtTime(baseFreq * 0.82, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.07);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.94, now + dur);
+
+      lfo.frequency.value = 15 + f * 6;
+      lfoGain.gain.setValueAtTime(24 * f, now);
+      lfoGain.gain.exponentialRampToValueAtTime(1, now + dur);
+      lfo.connect(lfoGain).connect(osc.frequency);
+
+      const jGain = ctx.createGain();
+      jGain.gain.setValueAtTime(0.001, now);
+      jGain.gain.linearRampToValueAtTime(0.24 * f, now + 0.015);
+      jGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      osc.connect(jGain).connect(this.sfxBus);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + dur + 0.02);
+      lfo.stop(now + dur + 0.02);
+    } else if (material === 'crispy-wax') {
+      // Hollow glossy wax-shell tap
+      const dur = 0.09;
+      this.trackVoice(dur);
+
+      const tap = this.spawnNoise(ctx, this.whiteBuf, 0.045);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = (2100 + f * 700) * jitter;
+      bp.Q.value = 4.2;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.26 * f, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      tap.connect(bp).connect(gain).connect(this.sfxBus);
+
+      // Subtle hollow shell resonance
+      const ping = ctx.createOscillator();
+      ping.type = 'triangle';
+      ping.frequency.setValueAtTime(880 * jitter, now);
+      ping.frequency.exponentialRampToValueAtTime(520 * jitter, now + 0.05);
+      const pGain = ctx.createGain();
+      pGain.gain.setValueAtTime(0.09 * f, now);
+      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      ping.connect(pGain).connect(this.sfxBus);
+      ping.start(now);
+      ping.stop(now + 0.07);
+    }
+  }
+
+  /**
+   * Kneading / stretching texture sound while dragging across the toy.
+   */
+  public playStretch(material: MaterialKind, speed: number): void {
+    if (!this.canTrigger('stretch', 110)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.pinkBuf || !this.brownBuf) return;
+
+    const now = ctx.currentTime;
+    const s = Math.max(0.15, Math.min(1, speed));
+    const jitter = 0.9 + Math.random() * 0.2;
+    const dur = 0.14;
+    this.trackVoice(dur);
+
+    const buf = material === 'soft-dough' ? this.brownBuf : this.pinkBuf;
+    const noise = this.spawnNoise(ctx, buf, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = material === 'jelly' ? 3.2 : 2.0;
+
+    const startFreq =
+      material === 'soft-dough'
+        ? 220
+        : material === 'cream'
+          ? 640
+          : material === 'jelly'
+            ? 980
+            : 1400;
+    bp.frequency.setValueAtTime(startFreq * jitter, now);
+    bp.frequency.exponentialRampToValueAtTime(startFreq * (1.28 + s * 0.4) * jitter, now + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.13 * s, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp).connect(gain).connect(this.sfxBus);
+  }
+
+  /**
+   * Release / spring-back feedback sound.
+   */
+  public playRelease(material: MaterialKind, energy: number): void {
+    if (energy < 0.08 || !this.canTrigger('release', 100)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.pinkBuf) return;
+
+    const now = ctx.currentTime;
+    const e = Math.min(1, energy);
+    const jitter = 0.94 + Math.random() * 0.12;
+
+    if (material === 'jelly') {
+      const dur = 0.36;
+      this.trackVoice(dur);
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(280 * jitter, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(205 * jitter, now + dur);
+
+      lfo.frequency.value = 18;
+      lfoG.gain.setValueAtTime(28 * e, now);
+      lfoG.gain.exponentialRampToValueAtTime(0.8, now + dur);
+      lfo.connect(lfoG).connect(osc.frequency);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.18 * e, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      osc.connect(g).connect(this.sfxBus);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + dur + 0.02);
+      lfo.stop(now + dur + 0.02);
+    } else {
+      const dur = 0.18;
+      this.trackVoice(dur);
+      const noise = this.spawnNoise(ctx, this.pinkBuf, dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.Q.value = 1.8;
+      lp.frequency.setValueAtTime((material === 'cream' ? 520 : 210) * jitter, now);
+      lp.frequency.exponentialRampToValueAtTime((material === 'cream' ? 920 : 380) * jitter, now + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11 * e, now + 0.035);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(lp).connect(g).connect(this.sfxBus);
+    }
+  }
+
+  /**
+   * Crispy caramel-wax shell crack formation (crisp staggered high-frequency fracture snaps).
+   */
+  public playCrustCrack(intensity = 0.7): void {
+    if (!this.canTrigger('crack', 65)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const snaps = 3 + Math.floor(intensity * 5);
+    this.trackVoice(0.18);
+
+    for (let i = 0; i < snaps; i++) {
+      const delay = i * (0.007 + Math.random() * 0.015);
+      const snapDur = 0.012 + Math.random() * 0.014;
+      const src = this.spawnNoise(ctx, this.whiteBuf, snapDur, delay);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2300 + Math.random() * 3800;
+      bp.Q.value = 2.8 + Math.random() * 3.5;
+
+      const gain = ctx.createGain();
+      const peak = (0.28 + Math.random() * 0.22) * (0.65 + intensity * 0.45);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(peak, now + delay + 0.0015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + snapDur);
+
+      src.connect(bp).connect(gain).connect(this.sfxBus);
+    }
+  }
+
+  /**
+   * Full crispy shell shatter burst + cascading wax flakes.
+   */
+  public playCrustShatter(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf || !this.pinkBuf) return;
+
+    const now = ctx.currentTime;
+    this.trackVoice(0.45);
+
+    // Primary crisp burst
+    const burst = this.spawnNoise(ctx, this.whiteBuf, 0.14);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1400, now);
+    hp.frequency.exponentialRampToValueAtTime(4200, now + 0.12);
+
+    const bGain = ctx.createGain();
+    bGain.gain.setValueAtTime(0.48, now);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    burst.connect(hp).connect(bGain).connect(this.sfxBus);
+
+    // Rapid cascade of crisp wax snaps
+    for (let i = 0; i < 11; i++) {
+      const delay = 0.01 + Math.random() * 0.22;
+      const d = 0.016 + Math.random() * 0.02;
+      const src = this.spawnNoise(ctx, this.whiteBuf, d, delay);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2200 + Math.random() * 4800;
+      bp.Q.value = 4 + Math.random() * 4;
+
+      const g = ctx.createGain();
+      const amp = 0.22 * (1 - delay * 2.5);
+      g.gain.setValueAtTime(Math.max(0.04, amp), now + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, now + delay + d);
+      src.connect(bp).connect(g).connect(this.sfxBus);
+    }
+
+    // Soft pop of exposed warm core underneath
+    const corePop = ctx.createOscillator();
+    corePop.type = 'sine';
+    corePop.frequency.setValueAtTime(140, now + 0.02);
+    corePop.frequency.exponentialRampToValueAtTime(62, now + 0.16);
+    const cGain = ctx.createGain();
+    cGain.gain.setValueAtTime(0.24, now + 0.02);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    corePop.connect(cGain).connect(this.sfxBus);
+    corePop.start(now + 0.02);
+    corePop.stop(now + 0.18);
+  }
+
+  /**
+   * Falling wax shard clinking against the ceramic plate.
+   */
+  public playShardBounce(size = 0.5, speed = 0.6): void {
+    if (!this.canTrigger('shard-bounce', 38)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.055;
+    this.trackVoice(dur);
+
+    const freq = (2400 + (1 - size) * 2400) * (0.9 + Math.random() * 0.2);
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.075 * Math.min(1, speed), now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    osc.connect(g).connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + dur + 0.005);
+  }
+
+  /**
+   * Pressing / crushing a fallen shard into finer crispy crumbs!
+   */
+  public playShardCrush(tier: number): void {
+    if (!this.canTrigger('shard-crush', 45)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const grainCount = tier === 0 ? 7 : 5;
+    this.trackVoice(0.14);
+
+    for (let i = 0; i < grainCount; i++) {
+      const delay = i * (0.005 + Math.random() * 0.009);
+      const d = 0.01 + Math.random() * 0.012;
+      const src = this.spawnNoise(ctx, this.whiteBuf, d, delay);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = (2600 + tier * 900) + Math.random() * 3200;
+      bp.Q.value = 2.4 + Math.random() * 3.0;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.24 + Math.random() * 0.14, now + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, now + delay + d);
+
+      src.connect(bp).connect(g).connect(this.sfxBus);
+    }
+  }
+
+  /**
+   * Sweeping shards across the ceramic plate.
+   */
+  public playShardSweep(speed = 0.5): void {
+    if (!this.canTrigger('shard-sweep', 70)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.075;
+    this.trackVoice(dur);
+
+    const src = this.spawnNoise(ctx, this.whiteBuf, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3200 + Math.random() * 1400;
+    bp.Q.value = 3.2;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.08 * Math.min(1, speed), now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp).connect(g).connect(this.sfxBus);
+  }
+
+  /**
+   * Gentle marimba/kalimba micro-chime for UI actions (restore, collect, toy switch).
+   */
+  public playUiChime(kind: 'restore' | 'collect' | 'switch'): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+
+    const now = ctx.currentTime;
+    const notes =
+      kind === 'collect'
+        ? [523.25, 659.25, 783.99]
+        : kind === 'restore'
+          ? [440, 587.33]
+          : [493.88];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
+
+      osc.connect(g).connect(this.sfxBus!);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+}
+
+export const asmrAudio = new AsmrAudioEngine();

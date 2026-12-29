@@ -1,0 +1,532 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { ThreeEvent, useFrame } from '@react-three/fiber';
+import { SoftBodyDeformer } from '../../engine/softBodyDeformer';
+import { createCrispyShellGeometry } from '../../engine/proceduralGeometries';
+import {
+  CrispyShardData,
+  CrustCrackCanvas,
+  SparkleDustParticle,
+  createShardVariantGeometries,
+  spawnShatterDust,
+  spawnShatterShards,
+  splitShardIntoCrumbs,
+} from '../../engine/crustFractureSystem';
+import { asmrAudio } from '../../engine/asmrAudioEngine';
+import { useGameStore } from '../../store/useGameStore';
+import type { ToyPhysicsParams } from '../../types/toy';
+
+interface CrispyCrustLayerProps {
+  physics: ToyPhysicsParams;
+  onCameraShake: (strength: number) => void;
+  onCoreShatterImpulse: () => void;
+  onInteractingChange: (active: boolean) => void;
+}
+
+const PLATE_SURFACE_Y = 0.025;
+const CORE_CENTER_Y = 0.74;
+
+/**
+ * Dual-layer Crispy Wax-Coated Shell + Procedural Branching Cracks + Interactive 3D Shards.
+ *
+ * Stages:
+ * 1. Intact translucent amber wax shell wrapping the honey sweet potato core.
+ * 2. Pressing anywhere creates a local dent + unique branching crack network at exact hit UV.
+ * 3. Reaching shatter threshold explodes shell into 26 irregular 3D shards falling onto the dish.
+ * 4. Post-shatter: inner soft honey core is directly squishable, AND fallen shards can be
+ *    tapped/pressed to CRUNCH into smaller crumbs or dragged/swept across the ceramic plate!
+ */
+export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
+  physics,
+  onCameraShake,
+  onCoreShatterImpulse,
+  onInteractingChange,
+}) => {
+  const interactionMode = useGameStore((s) => s.interactionMode);
+  const resetSignal = useGameStore((s) => s.resetSignal);
+  const setCrustState = useGameStore((s) => s.setCrustState);
+  const recordCrustCrack = useGameStore((s) => s.recordCrustCrack);
+  const recordShardCrush = useGameStore((s) => s.recordShardCrush);
+  const recordSquish = useGameStore((s) => s.recordSquish);
+  const markInteracted = useGameStore((s) => s.markInteracted);
+
+  const shellMeshRef = useRef<THREE.Mesh>(null);
+  const shellGeo = useMemo(() => createCrispyShellGeometry(), []);
+  const shellDeformer = useMemo(() => new SoftBodyDeformer(shellGeo, 0.0), [shellGeo]);
+  const crackCanvas = useMemo(() => new CrustCrackCanvas(), []);
+  const shardVariants = useMemo(() => createShardVariantGeometries(), []);
+
+  const [shattered, setShattered] = useState(false);
+  const [shards, setShards] = useState<CrispyShardData[]>([]);
+  const shardsRef = useRef<CrispyShardData[]>([]);
+  const shardMeshRefs = useRef<Map<number, THREE.Mesh>>(new Map());
+
+  // Sparkling sugar/wax dust particles on shatter & crush
+  const [dustParticles, setDustParticles] = useState<SparkleDustParticle[]>([]);
+  const dustRef = useRef<SparkleDustParticle[]>([]);
+  const dustMeshRefs = useRef<Map<number, THREE.Mesh>>(new Map());
+
+  // Integrity & holding state
+  const integrityRef = useRef(1.0);
+  const isPressingShellRef = useRef(false);
+  const shellHoldAccumRef = useRef(0);
+  const lastShellHitUVRef = useRef(new THREE.Vector2(0.5, 0.5));
+  const lastShellHitWorldRef = useRef(new THREE.Vector3(0, 0.8, 0.5));
+  const lastShellHitLocalRef = useRef(new THREE.Vector3(0, 0.8, 0.5));
+  const lastShellNormalLocalRef = useRef(new THREE.Vector3(0, 1, 0));
+
+  // Sweeping shards across ceramic plate
+  const isSweepingRef = useRef(false);
+  const lastSweepPointRef = useRef(new THREE.Vector3());
+
+  // Stiffer physics profile specifically for the outer wax shell before it breaks
+  const shellPhysics = useMemo<ToyPhysicsParams>(
+    () => ({
+      softness: 0.34,
+      elasticity: 0.28,
+      viscosity: 0.65,
+      resistance: 0.72,
+      recovery: 0.22,
+      friction: 0.35,
+      brittleness: physics.brittleness,
+    }),
+    [physics.brittleness],
+  );
+
+  // Dispose GPU assets on unmount
+  useEffect(() => {
+    return () => {
+      shellGeo.dispose();
+      crackCanvas.dispose();
+      shardVariants.forEach((g) => g.dispose());
+    };
+  }, [shellGeo, crackCanvas, shardVariants]);
+
+  // Restore / reset crispy shell cleanly
+  useEffect(() => {
+    integrityRef.current = 1.0;
+    isPressingShellRef.current = false;
+    isSweepingRef.current = false;
+    crackCanvas.clear();
+    shellDeformer.reset(true);
+    shardsRef.current = [];
+    dustRef.current = [];
+    setShards([]);
+    setDustParticles([]);
+    setShattered(false);
+    setCrustState('intact', 1, 0);
+  }, [resetSignal, crackCanvas, shellDeformer, setCrustState]);
+
+  // Global release listener for shell press & plate sweep
+  useEffect(() => {
+    const onUp = () => {
+      if (isPressingShellRef.current || isSweepingRef.current) {
+        isPressingShellRef.current = false;
+        isSweepingRef.current = false;
+        onInteractingChange(false);
+      }
+    };
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      onInteractingChange(false);
+    };
+  }, [onInteractingChange]);
+
+  const triggerShatter = (impactWorld: THREE.Vector3) => {
+    setShattered(true);
+    isPressingShellRef.current = false;
+    onInteractingChange(false);
+
+    const spawned = spawnShatterShards(impactWorld, PLATE_SURFACE_Y, CORE_CENTER_Y);
+    shardsRef.current = spawned;
+    setShards(spawned);
+
+    const burstDust = spawnShatterDust(impactWorld, 28);
+    dustRef.current = [...dustRef.current, ...burstDust];
+    setDustParticles([...dustRef.current]);
+
+    setCrustState('shattered', 0, spawned.length);
+    asmrAudio.playCrustShatter();
+    onCameraShake(1.0);
+    onCoreShatterImpulse();
+    recordCrustCrack();
+  };
+
+  const applyCrackDamage = (
+    uv: THREE.Vector2,
+    worldPt: THREE.Vector3,
+    localPt: THREE.Vector3,
+    localNorm: THREE.Vector3,
+    force: number,
+  ) => {
+    const brittlenessMult = 0.65 + physics.brittleness * 0.9;
+    const damage = (0.17 + force * 0.14) * brittlenessMult;
+    integrityRef.current = Math.max(0, integrityRef.current - damage);
+
+    const totalDamage = 1 - integrityRef.current;
+    crackCanvas.addCrackAtUV(uv.x, uv.y, force, totalDamage);
+    shellDeformer.applyTapImpulse(localPt, localNorm, 0.55 + force * 0.4, shellPhysics);
+
+    if (integrityRef.current <= 0.01) {
+      triggerShatter(worldPt);
+    } else {
+      setCrustState('cracking', integrityRef.current, 0);
+      asmrAudio.playCrustCrack(Math.min(1, 0.45 + totalDamage * 0.65));
+      onCameraShake(0.26 + totalDamage * 0.34);
+      recordCrustCrack();
+    }
+  };
+
+  const handleShellPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (interactionMode === 'orbit' || shattered) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    e.stopPropagation();
+    markInteracted();
+    recordSquish('crispy-sweet-potato');
+
+    const mesh = shellMeshRef.current;
+    if (!mesh) return;
+
+    isPressingShellRef.current = true;
+    shellHoldAccumRef.current = 0;
+    onInteractingChange(true);
+
+    const uv = e.uv ? e.uv.clone() : new THREE.Vector2(0.5, 0.5);
+    const localPt = mesh.worldToLocal(e.point.clone());
+    const invMat = mesh.matrixWorld.clone().invert();
+    const worldNorm = e.face
+      ? e.face.normal.clone().transformDirection(mesh.matrixWorld).normalize()
+      : e.point.clone().normalize();
+    const localNorm = worldNorm.clone().transformDirection(invMat).normalize();
+
+    lastShellHitUVRef.current.copy(uv);
+    lastShellHitWorldRef.current.copy(e.point);
+    lastShellHitLocalRef.current.copy(localPt);
+    lastShellNormalLocalRef.current.copy(localNorm);
+
+    asmrAudio.playSquish('crispy-wax', 0.72);
+    applyCrackDamage(uv, e.point, localPt, localNorm, 0.72);
+  };
+
+  /**
+   * Tap / press a fallen wax shard -> CRUNCHES into smaller irregular crumbs!
+   */
+  const handleShardPointerDown = (shardId: number, e: ThreeEvent<PointerEvent>) => {
+    if (interactionMode === 'orbit') return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    e.stopPropagation();
+    markInteracted();
+
+    const idx = shardsRef.current.findIndex((s) => s.id === shardId);
+    if (idx === -1) return;
+
+    const target = shardsRef.current[idx];
+    const { children, dust } = splitShardIntoCrumbs(target);
+
+    asmrAudio.playShardCrush(target.tier);
+    onCameraShake(target.tier === 0 ? 0.22 : 0.12);
+    recordShardCrush();
+
+    // Replace clicked shard with its newly broken smaller pieces
+    const nextShards = [...shardsRef.current];
+    nextShards.splice(idx, 1, ...children);
+    shardsRef.current = nextShards;
+    setShards(nextShards);
+    setCrustState('shattered', 0, nextShards.length);
+
+    if (dust.length > 0) {
+      dustRef.current = [...dustRef.current, ...dust].slice(-70);
+      setDustParticles([...dustRef.current]);
+    }
+  };
+
+  /**
+   * Sweeping across the ceramic plate pushes & scatters fallen shards smoothly!
+   */
+  const sweepShardsNear = (worldPt: THREE.Vector3, worldDelta: THREE.Vector3) => {
+    const deltaLen = worldDelta.length();
+    if (deltaLen < 0.005) return;
+
+    let touchedAny = false;
+    const sweepRadius = 0.72;
+
+    for (const s of shardsRef.current) {
+      const dx = s.position.x - worldPt.x;
+      const dz = s.position.z - worldPt.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist < sweepRadius) {
+        const weight = 1 - dist / sweepRadius;
+        s.velocity.x += worldDelta.x * (16 * weight) + (dx / (dist + 0.05)) * 0.45 * weight;
+        s.velocity.z += worldDelta.z * (16 * weight) + (dz / (dist + 0.05)) * 0.45 * weight;
+        s.velocity.y = Math.max(s.velocity.y, 0.22 * weight);
+        s.angularVelocity.y += (Math.random() - 0.5) * 9 * weight;
+        s.settled = false;
+        touchedAny = true;
+      }
+    }
+
+    if (touchedAny) {
+      asmrAudio.playShardSweep(Math.min(1, deltaLen * 5));
+    }
+  };
+
+  const handleSweepPlaneDown = (e: ThreeEvent<PointerEvent>) => {
+    if (!shattered || interactionMode === 'orbit' || shardsRef.current.length === 0) return;
+    // Only capture sweep if pointer starts near shards on the plate (outside center potato)
+    const distFromCenter = Math.hypot(e.point.x, e.point.z);
+    if (distFromCenter > 2.65) return;
+
+    // Check if there is at least one shard within sweeping reach so empty background can still orbit!
+    const nearShard = shardsRef.current.some(
+      (s) => Math.hypot(s.position.x - e.point.x, s.position.z - e.point.z) < 0.85,
+    );
+    if (!nearShard) return;
+
+    e.stopPropagation();
+    isSweepingRef.current = true;
+    lastSweepPointRef.current.copy(e.point);
+    onInteractingChange(true);
+  };
+
+  const handleSweepPlaneMove = (e: ThreeEvent<PointerEvent>) => {
+    if (!isSweepingRef.current) return;
+    e.stopPropagation();
+    const delta = e.point.clone().sub(lastSweepPointRef.current);
+    sweepShardsNear(e.point, delta);
+    lastSweepPointRef.current.copy(e.point);
+  };
+
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.045);
+
+    // 1. Intact / cracking outer wax shell deformation & sustained-hold cracking
+    if (!shattered) {
+      if (isPressingShellRef.current) {
+        shellHoldAccumRef.current += dt;
+        // Holding firmly down continuously propagates extra cracks until the shell gives way!
+        if (shellHoldAccumRef.current > 0.24) {
+          shellHoldAccumRef.current = 0;
+          const jitterUV = lastShellHitUVRef.current
+            .clone()
+            .add(new THREE.Vector2((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.06));
+          applyCrackDamage(
+            jitterUV,
+            lastShellHitWorldRef.current,
+            lastShellHitLocalRef.current,
+            lastShellNormalLocalRef.current,
+            0.55,
+          );
+        }
+      }
+      shellDeformer.step(dt, shellPhysics, isPressingShellRef.current);
+    }
+
+    // 2. Fallen 3D wax shards rigid-body physics (gravity, ceramic bounces, core avoidance, plate rim)
+    if (shardsRef.current.length > 0) {
+      const gravity = -9.6;
+      const plateMaxRadius = 2.42;
+
+      for (const s of shardsRef.current) {
+        const mesh = shardMeshRefs.current.get(s.id);
+        if (!mesh) continue;
+
+        if (!s.settled) {
+          s.velocity.y += gravity * dt;
+          s.position.addScaledVector(s.velocity, dt);
+
+          // Gently keep falling shards outside the soft sweet potato's central footprint
+          const coreEllip =
+            (s.position.x * s.position.x) / (1.38 * 1.38) +
+            (s.position.z * s.position.z) / (0.86 * 0.86);
+          if (coreEllip < 1.0 && s.position.y < 1.1) {
+            const pushLen = Math.hypot(s.position.x, s.position.z) || 0.01;
+            const push = (1.0 - coreEllip) * 5.2 * dt;
+            s.velocity.x += (s.position.x / pushLen) * push;
+            s.velocity.z += (s.position.z / pushLen) * push;
+          }
+
+          // Floor bounce on ceramic dish
+          const restY = PLATE_SURFACE_Y + 0.025 * s.scale;
+          if (s.position.y <= restY) {
+            s.position.y = restY;
+            if (Math.abs(s.velocity.y) > 0.42) {
+              if (s.bounceCount < 3) {
+                asmrAudio.playShardBounce(s.scale * 0.55, Math.min(1, Math.abs(s.velocity.y) * 0.35));
+              }
+              s.velocity.y = -s.velocity.y * 0.28;
+              s.velocity.x *= 0.72;
+              s.velocity.z *= 0.72;
+              s.angularVelocity.multiplyScalar(0.55);
+              s.bounceCount++;
+            } else {
+              s.velocity.y = 0;
+              // Ceramic surface sliding friction
+              const drag = Math.exp(-6.2 * dt);
+              s.velocity.x *= drag;
+              s.velocity.z *= drag;
+              s.angularVelocity.multiplyScalar(Math.exp(-8.5 * dt));
+
+              // Settle flatter against the dish so shards look crisp and easy to tap!
+              s.rotation.x += (Math.PI * 0.5 - s.rotation.x) * Math.min(1, dt * 7);
+            }
+          }
+
+          // Soft raised ceramic rim containment so shards stay neatly on the plate
+          const rDist = Math.hypot(s.position.x, s.position.z);
+          if (rDist > plateMaxRadius) {
+            const nx = s.position.x / rDist;
+            const nz = s.position.z / rDist;
+            s.position.x = nx * plateMaxRadius;
+            s.position.z = nz * plateMaxRadius;
+            const vn = s.velocity.x * nx + s.velocity.z * nz;
+            if (vn > 0) {
+              s.velocity.x -= 1.4 * vn * nx;
+              s.velocity.z -= 1.4 * vn * nz;
+            }
+          }
+
+          s.rotation.x += s.angularVelocity.x * dt;
+          s.rotation.y += s.angularVelocity.y * dt;
+          s.rotation.z += s.angularVelocity.z * dt;
+
+          if (
+            s.position.y <= restY + 0.002 &&
+            s.velocity.lengthSq() < 0.0008 &&
+            s.angularVelocity.lengthSq() < 0.02
+          ) {
+            s.settled = true;
+          }
+        }
+
+        mesh.position.copy(s.position);
+        mesh.rotation.copy(s.rotation);
+      }
+    }
+
+    // 3. Sparkling caramel sugar-dust particles
+    if (dustRef.current.length > 0) {
+      let anyExpired = false;
+      for (const p of dustRef.current) {
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          anyExpired = true;
+          continue;
+        }
+        p.velocity.y -= 7.8 * dt;
+        p.position.addScaledVector(p.velocity, dt);
+        if (p.position.y < PLATE_SURFACE_Y) {
+          p.position.y = PLATE_SURFACE_Y;
+          p.velocity.y *= -0.2;
+          p.velocity.x *= 0.6;
+          p.velocity.z *= 0.6;
+        }
+
+        const mesh = dustMeshRefs.current.get(p.id);
+        if (mesh) {
+          mesh.position.copy(p.position);
+          const fade = Math.max(0, 1 - p.life / p.maxLife);
+          mesh.scale.setScalar(p.size * fade * 18);
+        }
+      }
+
+      if (anyExpired) {
+        dustRef.current = dustRef.current.filter((p) => p.life < p.maxLife);
+        setDustParticles([...dustRef.current]);
+      }
+    }
+  });
+
+  return (
+    <group>
+      {/* Layer 1: Outer Translucent Amber Caramel-Wax Shell */}
+      {!shattered && (
+        <mesh
+          ref={shellMeshRef}
+          geometry={shellGeo}
+          castShadow
+          receiveShadow
+          onPointerDown={handleShellPointerDown}
+        >
+          <meshPhysicalMaterial
+            map={crackCanvas.colorTexture}
+            bumpMap={crackCanvas.bumpTexture}
+            bumpScale={0.055}
+            roughness={0.14}
+            metalness={0.02}
+            clearcoat={1.0}
+            clearcoatRoughness={0.08}
+            transparent
+            opacity={0.86}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      )}
+
+      {/* Invisible ceramic-plate sweep receiver when shards are scattered */}
+      {shattered && shards.length > 0 && (
+        <mesh
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, PLATE_SURFACE_Y + 0.01, 0]}
+          onPointerDown={handleSweepPlaneDown}
+          onPointerMove={handleSweepPlaneMove}
+        >
+          <circleGeometry args={[2.65, 32]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+
+      {/* Layer 2: Interactive Fallen 3D Wax Shards (tap to crunch, drag to sweep!) */}
+      {shards.map((shard) => (
+        <mesh
+          key={shard.id}
+          ref={(el) => {
+            if (el) shardMeshRefs.current.set(shard.id, el);
+            else shardMeshRefs.current.delete(shard.id);
+          }}
+          geometry={shardVariants[shard.variant]}
+          position={shard.position}
+          rotation={shard.rotation}
+          scale={shard.scale}
+          castShadow
+          receiveShadow
+          onPointerDown={(e) => handleShardPointerDown(shard.id, e)}
+        >
+          <meshPhysicalMaterial
+            color={shard.color}
+            roughness={0.16}
+            metalness={0.02}
+            clearcoat={0.95}
+            clearcoatRoughness={0.09}
+            transparent
+            opacity={0.92}
+          />
+        </mesh>
+      ))}
+
+      {/* Layer 3: Sparkling caramel micro-dust bursts */}
+      {dustParticles.map((p) => (
+        <mesh
+          key={p.id}
+          ref={(el) => {
+            if (el) dustMeshRefs.current.set(p.id, el);
+            else dustMeshRefs.current.delete(p.id);
+          }}
+          position={p.position}
+        >
+          <dodecahedronGeometry args={[0.04, 0]} />
+          <meshStandardMaterial
+            color="#FFE5AE"
+            emissive="#F4AE4A"
+            emissiveIntensity={0.28}
+            roughness={0.25}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+};

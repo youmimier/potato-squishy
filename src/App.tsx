@@ -1,0 +1,58 @@
+import React, { useEffect } from 'react';
+import { StudioScene } from './components/scene/StudioScene';
+import { TopBar } from './components/ui/TopBar';
+import { CrispyStatusPill } from './components/ui/CrispyStatusPill';
+import { FeelSlidersPopover } from './components/ui/FeelSlidersPopover';
+import { BottomDock } from './components/ui/BottomDock';
+import { ToyCabinetModal } from './components/ui/ToyCabinetModal';
+import { OnboardingHint } from './components/ui/OnboardingHint';
+import { useGameStore } from './store/useGameStore';
+import { asmrAudio } from './engine/asmrAudioEngine';
+
+export const App: React.FC = () => {
+  const sfxVolume = useGameStore((s) => s.sfxVolume);
+  const muted = useGameStore((s) => s.muted);
+  const ambienceEnabled = useGameStore((s) => s.ambienceEnabled);
+  const toastMessage = useGameStore((s) => s.toastMessage);
+  const clearToast = useGameStore((s) => s.clearToast);
+
+  // Keep Web Audio engine synchronized with persisted store preferences
+  useEffect(() => {
+    asmrAudio.setVolume(sfxVolume);
+  }, [sfxVolume]);
+
+  useEffect(() => {
+    asmrAudio.setMuted(muted);
+  }, [muted]);
+
+  useEffect(() => {
+    asmrAudio.setAmbienceEnabled(ambienceEnabled);
+  }, [ambienceEnabled]);
+
+  // Auto-dismiss transient toast notifications
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(clearToast, 2100);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage, clearToast]);
+
+  return (
+    <main className="app-shell">
+      <StudioScene />
+      <TopBar />
+      <CrispyStatusPill />
+      <OnboardingHint />
+      <FeelSlidersPopover />
+      <BottomDock />
+      <ToyCabinetModal />
+
+      {toastMessage && (
+        <div className="toast-pill" role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      )}
+    </main>
+  );
+};
+
+export default App;
