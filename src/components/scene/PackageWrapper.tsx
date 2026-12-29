@@ -7,6 +7,7 @@ import {
   createPlasticFilmMaps,
 } from '../../engine/plasticBagEngine';
 import { useGameStore } from '../../store/useGameStore';
+import { useDebugStore } from '../../store/useDebugStore';
 
 export interface PouchTouchBridge {
   active: boolean;
@@ -59,6 +60,7 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
 }) => {
   const resetSignal = useGameStore((s) => s.resetSignal);
   const currentToyId = useGameStore((s) => s.currentToyId);
+  const bagInspect = useDebugStore((s) => (import.meta.env.DEV ? s.bagInspect : false));
 
   const bagDeformer = useMemo(() => new PlasticBagDeformer(), []);
   const filmMaps = useMemo(() => createPlasticFilmMaps(), []);
@@ -110,17 +112,18 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
           float seal = texture2D(uSealMask, vNormalMapUv).r;
 
           float specLum = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
-          float crispGlint = smoothstep(0.20, 0.82, specLum);
+          float crispGlint = smoothstep(0.20, 0.80, specLum);
 
-          vec3 clearFilmTint = vec3(0.968, 0.958, 0.944);
-          vec3 sealTint = vec3(0.985, 0.975, 0.955);
-          vec3 outRgb = mix(clearFilmTint, vec3(1.0), crispGlint);
-          outRgb = mix(outRgb, sealTint, seal * 0.45);
+          // Delicate view-angle-dependent OPP thin-film optical tint (subtle cool-to-warm grazing sheen!)
+          vec3 grazingShift = mix(vec3(0.955, 0.962, 0.975), vec3(0.985, 0.965, 0.942), smoothstep(0.18, 0.85, fresnel));
+          vec3 sealTint = vec3(0.988, 0.978, 0.96);
+          vec3 outRgb = mix(grazingShift, vec3(1.0), crispGlint);
+          outRgb = mix(outRgb, sealTint, seal * 0.48);
 
-          float edgeHairline = smoothstep(0.76, 0.98, fresnel) * 0.065;
+          float edgeHairline = smoothstep(0.76, 0.98, fresnel) * 0.068;
           outRgb *= (1.0 - edgeHairline);
 
-          float filmAlpha = clamp(0.026 + fresnel * 0.35 + crispGlint * 0.62 + seal * 0.16, 0.02, 0.78);
+          float filmAlpha = clamp(0.028 + fresnel * 0.36 + crispGlint * 0.60 + seal * 0.20, 0.022, 0.78);
           gl_FragColor = vec4(outRgb, filmAlpha * uOpacityScale);
         }
         #include <dithering_fragment>
@@ -341,6 +344,17 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
         raycast={() => null}
         renderOrder={11}
       />
+
+      {/* Dev-only Bag Inspection Wireframe Overlay (tree-shaken in production builds!) */}
+      {import.meta.env.DEV && bagInspect && (
+        <mesh
+          geometry={bagDeformer.frontGeometry}
+          raycast={() => null}
+          renderOrder={20}
+        >
+          <meshBasicMaterial color="#2563EB" wireframe transparent opacity={0.42} depthWrite={false} />
+        </mesh>
+      )}
     </group>
   );
 };

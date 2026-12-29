@@ -8,6 +8,7 @@ import { FeelSlidersPopover } from './components/ui/FeelSlidersPopover';
 import { BottomDock } from './components/ui/BottomDock';
 import { ToyCabinetModal } from './components/ui/ToyCabinetModal';
 import { OnboardingHint } from './components/ui/OnboardingHint';
+import { DevInspectorPanel } from './components/ui/DevInspectorPanel';
 import { useGameStore } from './store/useGameStore';
 import { asmrAudio } from './engine/asmrAudioEngine';
 
@@ -17,6 +18,7 @@ export const App: React.FC = () => {
   const ambienceEnabled = useGameStore((s) => s.ambienceEnabled);
   const toastMessage = useGameStore((s) => s.toastMessage);
   const clearToast = useGameStore((s) => s.clearToast);
+  const isActivelyPlaying = useGameStore((s) => s.isActivelyPlaying);
 
   // Keep Web Audio engine synchronized with persisted store preferences
   useEffect(() => {
@@ -39,7 +41,7 @@ export const App: React.FC = () => {
   }, [toastMessage, clearToast]);
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell ${isActivelyPlaying ? 'is-playing' : ''}`}>
       <StudioScene />
       <TopBar />
       <SecretHintPill />
@@ -49,6 +51,7 @@ export const App: React.FC = () => {
       <FeelSlidersPopover />
       <BottomDock />
       <ToyCabinetModal />
+      {import.meta.env.DEV && <DevInspectorPanel />}
 
       {toastMessage && (
         <div className="toast-pill" role="status" aria-live="polite">

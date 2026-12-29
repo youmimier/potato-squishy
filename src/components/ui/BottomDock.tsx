@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Orbit,
   Package,
+  PackageOpen,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
@@ -25,6 +26,8 @@ export const BottomDock: React.FC = () => {
   const setCabinetOpen = useGameStore((s) => s.setCabinetOpen);
   const toggleBagged = useGameStore((s) => s.toggleBagged);
 
+  const [restorePulse, setRestorePulse] = useState(false);
+
   const handleSelectToy = (id: (typeof TOYS)[number]['id']) => {
     if (id === currentToyId) return;
     selectToy(id);
@@ -34,6 +37,8 @@ export const BottomDock: React.FC = () => {
   const handleRestore = () => {
     triggerRestore();
     asmrAudio.playUiChime('restore');
+    setRestorePulse(true);
+    window.setTimeout(() => setRestorePulse(false), 360);
   };
 
   const handleToggleBag = () => {
@@ -77,20 +82,20 @@ export const BottomDock: React.FC = () => {
       <div className="control-bar">
         <button
           type="button"
-          className={`dock-action-btn ${bagged ? 'is-active' : ''}`}
+          className={`dock-action-btn ${bagged ? 'is-active' : 'is-unbagged'}`}
           onClick={handleToggleBag}
           title={bagged ? '点击拆开塑封袋' : '点击装回透明塑封袋'}
         >
-          <Package size={15} />
+          {bagged ? <PackageOpen size={15} strokeWidth={1.9} /> : <Package size={15} strokeWidth={1.9} />}
           <span>{bagged ? '拆袋' : '套袋'}</span>
         </button>
 
         <button
           type="button"
-          className={`dock-action-btn ${isCrustBroken ? 'is-highlight' : ''}`}
+          className={`dock-action-btn ${isCrustBroken ? 'is-highlight' : ''} ${restorePulse ? 'is-pulsing' : ''}`}
           onClick={handleRestore}
         >
-          <RotateCcw size={15} />
+          <RotateCcw size={15} strokeWidth={1.9} className={restorePulse ? 'spin-once' : ''} />
           <span>{isCrustBroken ? '重新裹壳' : '复原'}</span>
         </button>
 
@@ -99,7 +104,7 @@ export const BottomDock: React.FC = () => {
           className={`dock-action-btn ${feelPanelOpen ? 'is-active' : ''}`}
           onClick={() => setFeelPanelOpen(!feelPanelOpen)}
         >
-          <SlidersHorizontal size={15} />
+          <SlidersHorizontal size={15} strokeWidth={1.9} />
           <span>手感</span>
         </button>
 
@@ -109,7 +114,7 @@ export const BottomDock: React.FC = () => {
           onClick={() => setInteractionMode(isOrbitLock ? 'squish' : 'orbit')}
           title={isOrbitLock ? '点击恢复捏捏模式' : '锁定仅旋转欣赏'}
         >
-          <Orbit size={15} />
+          <Orbit size={15} strokeWidth={1.9} />
           <span>{isOrbitLock ? '退回捏捏' : '旋转'}</span>
         </button>
 
@@ -118,7 +123,7 @@ export const BottomDock: React.FC = () => {
           className="dock-action-btn"
           onClick={() => setCabinetOpen(true)}
         >
-          <Store size={15} />
+          <Store size={15} strokeWidth={1.9} />
           <span>玩具柜</span>
         </button>
       </div>

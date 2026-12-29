@@ -223,9 +223,8 @@ const SHARD_COLORS = [
 ];
 
 /**
- * Generates 8 distinct THIN, SHARP, IRREGULAR fractured amber sugar-glass shards
- * (NOT chunky opaque geometric blocks!).
- * Varied silhouettes: elongated jagged splinters, sharp triangular shards, curved shell crescents.
+ * Generates 12 distinct THIN, SHARP, IRREGULAR fractured amber sugar-glass shards
+ * with varied thickness (0.009..0.015), beveled broken edges, and organic curvature!
  */
 export function createShardVariantGeometries(): THREE.BufferGeometry[] {
   const outlines: Array<Array<[number, number]>> = [
@@ -299,6 +298,42 @@ export function createShardVariantGeometries(): THREE.BufferGeometry[] {
       [0.04, 0.15],
       [-0.19, 0.11],
     ],
+    // 8: Narrow hooked sugar sliver
+    [
+      [-0.25, -0.03],
+      [-0.04, -0.08],
+      [0.19, -0.11],
+      [0.23, 0.01],
+      [0.04, 0.04],
+      [-0.16, 0.09],
+    ],
+    // 9: Jagged quadrilateral caramel plate
+    [
+      [-0.19, -0.13],
+      [0.11, -0.14],
+      [0.21, 0.05],
+      [0.03, 0.12],
+      [-0.12, 0.08],
+      [-0.21, -0.02],
+    ],
+    // 10: Asymmetric fractured arrowhead
+    [
+      [-0.24, -0.04],
+      [0.01, -0.13],
+      [0.22, -0.06],
+      [0.12, 0.06],
+      [0.18, 0.13],
+      [-0.09, 0.09],
+    ],
+    // 11: Delicate serrated crumb chip
+    [
+      [-0.15, -0.08],
+      [0.02, -0.11],
+      [0.16, -0.04],
+      [0.13, 0.08],
+      [-0.03, 0.12],
+      [-0.17, 0.03],
+    ],
   ];
 
   return outlines.map((pts, v) => {
@@ -309,23 +344,24 @@ export function createShardVariantGeometries(): THREE.BufferGeometry[] {
     }
     shape.closePath();
 
-    // Very thin fractured sugar-glass thickness (0.011 + micro-bevel = crisp glass edge!)
+    // Realistic thin fractured sugar-glass shell thickness with subtle per-piece variation
+    const shellDepth = 0.009 + (v % 4) * 0.002;
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.011,
+      depth: shellDepth,
       bevelEnabled: true,
-      bevelThickness: 0.0038,
-      bevelSize: 0.0045,
-      bevelSegments: 1,
+      bevelThickness: 0.0032 + (v % 3) * 0.0008,
+      bevelSize: 0.0042,
+      bevelSegments: 2,
     });
 
     // Subtle organic shell curvature + slight edge warp so every shard catches specular highlights uniquely
     const pos = geo.attributes.position as THREE.BufferAttribute;
-    const curveStrength = 0.28 + (v % 3) * 0.1;
+    const curveStrength = 0.24 + (v % 4) * 0.085;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
       const z = pos.getZ(i);
-      const curve = -(x * x + y * y) * curveStrength + x * y * 0.08 * (v % 2 === 0 ? 1 : -1);
+      const curve = -(x * x + y * y) * curveStrength + x * y * 0.085 * (v % 2 === 0 ? 1 : -1);
       pos.setZ(i, z + curve);
     }
 
@@ -365,17 +401,17 @@ export function spawnShatterShards(
     p.y += coreCenterY;
     p.y = Math.max(plateTopY + 0.06, p.y);
 
-    // Controlled outward burst so shards tumble & pile cleanly inside the bag
+    // Natural gravity-led crack-and-tumble release (avoids unnatural explosive scatter!)
     const fromCenter = new THREE.Vector3(p.x, Math.max(0.05, p.y - coreCenterY), p.z).normalize();
     const fromImpact = p.clone().sub(impactPoint);
-    const impactDist = Math.max(0.28, fromImpact.length());
+    const impactDist = Math.max(0.32, fromImpact.length());
     fromImpact.normalize();
 
-    const speed = 0.55 + Math.random() * 0.65 + 0.35 / impactDist;
+    const speed = 0.34 + Math.random() * 0.42 + 0.22 / impactDist;
     const velocity = fromCenter
-      .multiplyScalar(speed * 0.65)
-      .addScaledVector(fromImpact, speed * 0.45);
-    velocity.y = Math.max(0.32, Math.min(1.15, velocity.y + 0.45 + Math.random() * 0.35));
+      .multiplyScalar(speed * 0.68)
+      .addScaledVector(fromImpact, speed * 0.36);
+    velocity.y = Math.max(0.18, Math.min(0.76, velocity.y + 0.28 + Math.random() * 0.25));
 
     // Realistic varied delicate fractured sugar-glass sizes: medium plates, chips, and fine glass splinters
     const sizeRoll = Math.random();
@@ -396,13 +432,13 @@ export function spawnShatterShards(
         Math.random() * Math.PI * 2,
       ),
       angularVelocity: new THREE.Vector3(
-        (Math.random() - 0.5) * 9,
-        (Math.random() - 0.5) * 9,
-        (Math.random() - 0.5) * 9,
+        (Math.random() - 0.5) * 6.5,
+        (Math.random() - 0.5) * 6.5,
+        (Math.random() - 0.5) * 6.5,
       ),
       scale: variedScale,
       tier: variedScale < 0.5 ? 1 : 0,
-      variant: i % 8,
+      variant: Math.floor(Math.random() * 12),
       color: SHARD_COLORS[i % SHARD_COLORS.length],
       settled: false,
       bounceCount: 0,
@@ -441,7 +477,7 @@ export function spawnEarlyChippedFlakes(
       ),
       scale: 0.3 + Math.random() * 0.24,
       tier: 1,
-      variant: Math.floor(Math.random() * 8),
+      variant: Math.floor(Math.random() * 12),
       color: SHARD_COLORS[Math.floor(Math.random() * SHARD_COLORS.length)],
       settled: false,
       bounceCount: 0,
@@ -493,15 +529,15 @@ export function splitShardIntoCrumbs(shard: CrispyShardData): {
 
   for (let i = 0; i < pieceCount; i++) {
     const angle = (i / pieceCount) * Math.PI * 2 + Math.random() * 0.8;
-    const spd = 0.85 + Math.random() * 1.15;
+    const spd = 0.42 + Math.random() * 0.52;
     children.push({
       id: nextShardId++,
       position: shard.position
         .clone()
-        .add(new THREE.Vector3(Math.cos(angle) * 0.06, 0.05, Math.sin(angle) * 0.06)),
+        .add(new THREE.Vector3(Math.cos(angle) * 0.05, 0.03, Math.sin(angle) * 0.05)),
       velocity: new THREE.Vector3(
         Math.cos(angle) * spd,
-        1.1 + Math.random() * 0.9,
+        0.48 + Math.random() * 0.38,
         Math.sin(angle) * spd,
       ),
       rotation: new THREE.Euler(
@@ -510,13 +546,13 @@ export function splitShardIntoCrumbs(shard: CrispyShardData): {
         Math.random() * Math.PI * 2,
       ),
       angularVelocity: new THREE.Vector3(
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 9,
+        (Math.random() - 0.5) * 9,
+        (Math.random() - 0.5) * 9,
       ),
       scale: shard.scale * (0.56 + Math.random() * 0.14),
       tier: nextTier,
-      variant: (shard.variant + i + 1) % 8,
+      variant: (shard.variant + i + 3) % 12,
       color: SHARD_COLORS[(shard.id + i) % SHARD_COLORS.length],
       settled: false,
       bounceCount: 0,

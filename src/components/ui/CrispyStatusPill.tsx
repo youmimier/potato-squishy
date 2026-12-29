@@ -7,6 +7,7 @@ export const CrispyStatusPill: React.FC = () => {
   const crustPhase = useGameStore((s) => s.crustPhase);
   const crustIntegrity = useGameStore((s) => s.crustIntegrity);
   const remainingShards = useGameStore((s) => s.remainingShards);
+  const bagged = useGameStore((s) => s.bagged);
 
   if (currentToyId !== 'crispy-sweet-potato') return null;
 
@@ -32,7 +33,7 @@ export const CrispyStatusPill: React.FC = () => {
         <span className="crispy-status-text">
           软芯已露出！可揉捏内芯
           {remainingShards > 0
-            ? ` · 点击碾碎碎片或拖动扫开（盘中 ${remainingShards} 片）`
+            ? ` · 点击二次碾碎或拖动扫开（${bagged ? '袋中' : '桌面'} ${remainingShards} 片）`
             : ' · 碎片已全部碾碎，点下方「复原」重新裹壳'}
         </span>
       )}

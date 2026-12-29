@@ -17,6 +17,8 @@ class AsmrAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  /** Dedicated balanced sub-bus for plastic bag crinkle & rub (sits naturally around food SFX, never harsh!) */
+  private bagBus: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
   private reverbGain: GainNode | null = null;
 
@@ -31,8 +33,10 @@ class AsmrAudioEngine {
   private ambienceEnabled = false;
 
   private activeVoices = 0;
-  private readonly maxVoices = 16;
+  private readonly maxVoices = 14;
   private lastTriggerTimes = new Map<string, number>();
+  /** Anti-repetition pitch cycle so consecutive taps always sound organic & varied */
+  private variationStep = 0;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -46,29 +50,41 @@ class AsmrAudioEngine {
       this.ctx = new AudioCtx();
 
       const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.value = -14;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 6;
-      compressor.attack.value = 0.003;
-      compressor.release.value = 0.14;
+      compressor.threshold.value = -16;
+      compressor.knee.value = 20;
+      compressor.ratio.value = 7;
+      compressor.attack.value = 0.0025;
+      compressor.release.value = 0.16;
+
+      // Silky high-shelf de-harsh filter so stacked crinkles + cracks stay warm & pleasant on headphones
+      const warmthShelf = this.ctx.createBiquadFilter();
+      warmthShelf.type = 'highshelf';
+      warmthShelf.frequency.value = 6800;
+      warmthShelf.gain.value = -3.8;
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.volume;
 
       this.sfxBus = this.ctx.createGain();
-      this.sfxBus.gain.value = 1.0;
+      this.sfxBus.gain.value = 0.96;
+
+      // Dedicated plastic-bag layer bus balanced cleanly below primary food body sounds
+      this.bagBus = this.ctx.createGain();
+      this.bagBus.gain.value = 0.62;
 
       // Subtle cozy miniature-studio room ambience reverb
       this.reverbNode = this.ctx.createConvolver();
-      this.reverbNode.buffer = this.createRoomImpulse(this.ctx, 0.42, 3.2);
+      this.reverbNode.buffer = this.createRoomImpulse(this.ctx, 0.38, 3.4);
       this.reverbGain = this.ctx.createGain();
-      this.reverbGain.gain.value = 0.16;
+      this.reverbGain.gain.value = 0.14;
 
-      this.sfxBus.connect(compressor);
+      this.sfxBus.connect(warmthShelf);
+      this.bagBus.connect(warmthShelf);
       this.sfxBus.connect(this.reverbNode);
       this.reverbNode.connect(this.reverbGain);
-      this.reverbGain.connect(compressor);
+      this.reverbGain.connect(warmthShelf);
 
+      warmthShelf.connect(compressor);
       compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
@@ -237,17 +253,25 @@ class AsmrAudioEngine {
     return src;
   }
 
+  private nextPitchJitter(spread = 0.16): number {
+    // Golden-ratio quasi-random progression prevents two adjacent clicks from sounding identical!
+    this.variationStep = (this.variationStep + 1) % 13;
+    const quasi = ((this.variationStep * 0.6180339887) % 1) - 0.5;
+    const micro = (Math.random() - 0.5) * 0.35;
+    return 1 + (quasi + micro) * spread;
+  }
+
   /**
-   * Primary squish / press sound, dynamically shaped by material and force.
+   * Primary squish / press sound, dynamically shaped by material and force (light touch -> heavy press).
    */
   public playSquish(material: MaterialKind, force = 0.65): void {
-    if (!this.canTrigger(`squish-${material}`, 75)) return;
+    if (!this.canTrigger(`squish-${material}`, 78)) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxBus || !this.brownBuf || !this.pinkBuf || !this.whiteBuf) return;
 
     const now = ctx.currentTime;
-    const f = Math.max(0.15, Math.min(1, force));
-    const jitter = 0.92 + Math.random() * 0.16;
+    const f = Math.max(0.14, Math.min(1, force));
+    const jitter = this.nextPitchJitter(0.2);
 
     if (material === 'soft-dough') {
       // Warm low-mid muffled dough squeeze + pillowy thump
@@ -648,65 +672,69 @@ class AsmrAudioEngine {
   }
 
   /**
-   * Crisp clear OPP / PVC plastic pouch crinkle & fold snap (layered when squeezing through the bag!).
+   * Crisp clear OPP / PVC plastic pouch crinkle & fold snap (routed via balanced `bagBus`!).
    */
   public playPlasticCrinkle(force = 0.65): void {
-    if (!this.canTrigger('plastic-crinkle', 65)) return;
+    if (!this.canTrigger('plastic-crinkle', 78)) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+    const outBus = this.bagBus ?? this.sfxBus;
+    if (!ctx || !outBus || !this.whiteBuf) return;
 
     const now = ctx.currentTime;
-    const f = Math.max(0.2, Math.min(1, force));
-    const snaps = 3 + Math.floor(f * 5);
-    this.trackVoice(0.16);
+    const f = Math.max(0.16, Math.min(1, force));
+    const snaps = 2 + Math.floor(f * 4);
+    const jitter = this.nextPitchJitter(0.22);
+    this.trackVoice(0.15);
 
     for (let i = 0; i < snaps; i++) {
-      const delay = i * (0.008 + Math.random() * 0.018);
-      const dur = 0.009 + Math.random() * 0.014;
+      const delay = i * (0.009 + Math.random() * 0.017);
+      const dur = 0.008 + Math.random() * 0.013;
       const src = this.spawnNoise(ctx, this.whiteBuf, dur, delay);
 
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = 3400 + Math.random() * 5800;
-      bp.Q.value = 2.6 + Math.random() * 3.2;
+      bp.frequency.value = (3100 + Math.random() * 4400) * jitter;
+      bp.Q.value = 2.4 + Math.random() * 2.8;
 
       const gain = ctx.createGain();
-      const peak = (0.14 + Math.random() * 0.12) * (0.55 + f * 0.55);
+      const peak = (0.12 + Math.random() * 0.1) * (0.45 + f * 0.55);
       gain.gain.setValueAtTime(0.0001, now + delay);
       gain.gain.linearRampToValueAtTime(peak, now + delay + 0.0018);
       gain.gain.exponentialRampToValueAtTime(0.0006, now + delay + dur);
 
-      src.connect(bp).connect(gain).connect(this.sfxBus);
+      src.connect(bp).connect(gain).connect(outBus);
     }
   }
 
   /**
-   * Finger rubbing / sliding across smooth OPP plastic film during drag & kneading.
+   * Finger rubbing / sliding across smooth OPP plastic film during drag & kneading (routed via `bagBus`).
    */
   public playPlasticRub(speed = 0.6): void {
-    if (!this.canTrigger('plastic-rub', 95)) return;
+    if (!this.canTrigger('plastic-rub', 105)) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+    const outBus = this.bagBus ?? this.sfxBus;
+    if (!ctx || !outBus || !this.whiteBuf) return;
 
     const now = ctx.currentTime;
     const s = Math.max(0.15, Math.min(1, speed));
     const dur = 0.12;
+    const jitter = this.nextPitchJitter(0.18);
     this.trackVoice(dur);
 
     const src = this.spawnNoise(ctx, this.whiteBuf, dur);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.Q.value = 2.2;
-    const base = 2800 + Math.random() * 1400;
+    bp.Q.value = 2.1;
+    const base = (2500 + Math.random() * 1100) * jitter;
     bp.frequency.setValueAtTime(base, now);
-    bp.frequency.exponentialRampToValueAtTime(base * (1.2 + s * 0.35), now + dur);
+    bp.frequency.exponentialRampToValueAtTime(base * (1.18 + s * 0.35), now + dur);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0008, now);
-    g.gain.linearRampToValueAtTime(0.095 * s, now + 0.025);
+    g.gain.linearRampToValueAtTime(0.088 * s, now + 0.024);
     g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
 
-    src.connect(bp).connect(g).connect(this.sfxBus);
+    src.connect(bp).connect(g).connect(outBus);
   }
 
   /**

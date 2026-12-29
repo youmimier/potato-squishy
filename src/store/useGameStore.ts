@@ -49,6 +49,8 @@ interface GameState {
   remainingShards: number;
   resetSignal: number;
   hasInteracted: boolean;
+  /** True while user is actively pressing/dragging/squeezing so non-essential UI softly dims */
+  isActivelyPlaying: boolean;
   cabinetOpen: boolean;
   feelPanelOpen: boolean;
   settingsOpen: boolean;
@@ -73,6 +75,7 @@ interface GameState {
   setCrustState: (phase: CrustPhase, integrity: number, remainingShards: number) => void;
   triggerRestore: () => void;
   markInteracted: () => void;
+  setActivelyPlaying: (active: boolean) => void;
 
   setSfxVolume: (v: number) => void;
   toggleMuted: () => void;
@@ -149,6 +152,7 @@ export const useGameStore = create<GameState>()(
       remainingShards: 0,
       resetSignal: 0,
       hasInteracted: false,
+      isActivelyPlaying: false,
       cabinetOpen: false,
       feelPanelOpen: false,
       settingsOpen: false,
@@ -295,6 +299,12 @@ export const useGameStore = create<GameState>()(
 
       markInteracted: () => {
         if (!get().hasInteracted) set({ hasInteracted: true });
+      },
+
+      setActivelyPlaying: (isActivelyPlaying) => {
+        if (get().isActivelyPlaying !== isActivelyPlaying) {
+          set({ isActivelyPlaying });
+        }
       },
 
       setSfxVolume: (sfxVolume) => set({ sfxVolume: Math.max(0, Math.min(1, sfxVolume)) }),

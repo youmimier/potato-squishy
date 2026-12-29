@@ -466,11 +466,16 @@ export class PlasticBagDeformer {
       const seamY = 0.021 + this.cornerCurl[i] + this.sealRipple[i];
       const drapedSurface = Math.max(hardY + 0.018, drapeY + 0.024 * cMask);
 
-      // Wrinkle Family A: Radial tension flutes & slender organic diagonal film creases
+      // Wrinkle Family A: Radial tension flutes, contact-zone hug crease & slender organic diagonal film creases
       const ang = Math.atan2(bz, bx);
       const distC = Math.hypot(bx, bz);
       const tensionZone =
         cMask * (1 - contactMask * 0.65) * THREE.MathUtils.smoothstep(distC, 0.16, 0.58);
+      // Subtle contact-perimeter micro-indentation rim where the film hugs the food's edge
+      const contactRim = contactMask * (1 - contactMask) * 4.0 * cMask;
+      const contactCrease =
+        -0.011 * contactRim +
+        Math.sin(ang * 14 + this.slackNoise[i] * 26) * 0.006 * contactRim;
       const tensionWrinkle =
         (Math.sin(ang * 10 + distC * 2.8 + this.slackNoise[i] * 32) * 0.015 +
           Math.cos(ang * 15 - distC * 3.8) * 0.008) *
@@ -481,29 +486,40 @@ export class PlasticBagDeformer {
       const slackPart = this.slackNoise[i] * (1 - contactMask * 0.78);
       let targetY =
         seamY * (1 - cMask) +
-        Math.max(seamY + 0.005, drapedSurface + tensionWrinkle + topFilmCrease + slackPart) * cMask;
+        Math.max(
+          seamY + 0.005,
+          drapedSurface + tensionWrinkle + topFilmCrease + contactCrease + slackPart,
+        ) *
+          cMask;
 
       if (touchActive) {
         const dx = bx - touchPoint.x;
         const dz = bz - touchPoint.z;
         const d2 = dx * dx + dz * dz;
         const pressRad = 0.45;
-        if (d2 < pressRad * pressRad * 5.2) {
+        if (d2 < pressRad * pressRad * 5.6) {
           const d = Math.sqrt(d2);
           const wPress = Math.exp(-d2 / (2 * pressRad * pressRad * 0.28)) * cMask;
-          const desiredIndent = -0.19 * pressCurve * wPress;
-          this.indentY[i] += (desiredIndent - this.indentY[i]) * Math.min(1, h * 16);
-          this.indentVelY[i] *= 0.72;
+          // Continuous 3-tier indentation depth: light tap -> gentle dimple, medium -> clear press, heavy -> deep fold!
+          const desiredIndent = -(0.075 + 0.135 * pressCurve) * wPress;
+          this.indentY[i] += (desiredIndent - this.indentY[i]) * Math.min(1, h * 15);
+          this.indentVelY[i] *= 0.74;
 
-          if (d > 0.08 && d < pressRad * 2.1) {
-            const ringW = Math.sin(((d - 0.08) / (pressRad * 2.02)) * Math.PI);
+          if (d > 0.07 && d < pressRad * 2.25) {
+            const ringW = Math.sin(((d - 0.07) / (pressRad * 2.18)) * Math.PI);
             const fAng = Math.atan2(dz, dx);
-            targetY += Math.sin(fAng * 9 + dragMag * 8) * 0.022 * ringW * pressCurve * cMask;
+            const dragShear = Math.min(1.4, dragMag * 9.5);
+            targetY +=
+              (Math.sin(fAng * 9 + dragShear * 1.4) * (0.018 + 0.014 * dragShear) +
+                Math.cos(fAng * 14 - d * 6.5) * 0.007 * dragShear) *
+              ringW *
+              (0.35 + 0.65 * pressCurve) *
+              cMask;
           }
 
-          const dragW = Math.exp(-d2 / (2 * pressRad * pressRad * 0.65)) * cMask;
-          this.dragOffX[i] += (laggedDrag.x * 0.52 * dragW - this.dragOffX[i]) * Math.min(1, h * 9);
-          this.dragOffZ[i] += (laggedDrag.z * 0.52 * dragW - this.dragOffZ[i]) * Math.min(1, h * 9);
+          const dragW = Math.exp(-d2 / (2 * pressRad * pressRad * 0.68)) * cMask;
+          this.dragOffX[i] += (laggedDrag.x * 0.56 * dragW - this.dragOffX[i]) * Math.min(1, h * 9.5);
+          this.dragOffZ[i] += (laggedDrag.z * 0.56 * dragW - this.dragOffZ[i]) * Math.min(1, h * 9.5);
         }
       } else {
         const aInd = -indentStiff * this.indentY[i] - indentDamp * this.indentVelY[i];
@@ -639,49 +655,101 @@ export function createPlasticFilmMaps(): PlasticFilmMaps {
     ctx.lineWidth = w;
     ctx.strokeRect(w * 0.5, w * 0.5, size - w, size - w);
   };
-  drawBorder(sCtx, '#A8A8A8', sealPx);
-  drawBorder(rCtx, '#6E6E6E', sealPx);
+  drawBorder(sCtx, '#9E9E9E', sealPx);
+  drawBorder(rCtx, '#747474', sealPx);
 
+  // Double-layer parallel heat-seal weld tracks (outer flange + inner crisp pressure weld!)
   sCtx.strokeStyle = '#FFFFFF';
-  sCtx.lineWidth = 4;
-  sCtx.strokeRect(sealPx * 0.65, sealPx * 0.65, size - sealPx * 1.3, size - sealPx * 1.3);
-  sCtx.strokeRect(sealPx * 0.94, sealPx * 0.94, size - sealPx * 1.88, size - sealPx * 1.88);
+  sCtx.lineWidth = 3.5;
+  sCtx.strokeRect(sealPx * 0.38, sealPx * 0.38, size - sealPx * 0.76, size - sealPx * 0.76);
+  sCtx.strokeRect(sealPx * 0.72, sealPx * 0.72, size - sealPx * 1.44, size - sealPx * 1.44);
+  sCtx.strokeStyle = '#D4D4D4';
+  sCtx.lineWidth = 2.5;
+  sCtx.strokeRect(sealPx * 0.98, sealPx * 0.98, size - sealPx * 1.96, size - sealPx * 1.96);
 
-  hCtx.strokeStyle = '#EAEAEA';
-  hCtx.lineWidth = 5;
-  hCtx.strokeRect(sealPx * 0.65, sealPx * 0.65, size - sealPx * 1.3, size - sealPx * 1.3);
+  // Matching twin embossed heat-seal weld height ribs
+  hCtx.strokeStyle = '#EFEFEF';
+  hCtx.lineWidth = 4;
+  hCtx.strokeRect(sealPx * 0.38, sealPx * 0.38, size - sealPx * 0.76, size - sealPx * 0.76);
+  hCtx.strokeRect(sealPx * 0.72, sealPx * 0.72, size - sealPx * 1.44, size - sealPx * 1.44);
+  hCtx.strokeStyle = '#585858';
+  hCtx.lineWidth = 2.2;
+  hCtx.strokeRect(sealPx * 0.55, sealPx * 0.55, size - sealPx * 1.1, size - sealPx * 1.1);
 
-  for (let p = 50; p < size - 50; p += 13) {
-    for (const row of [14, 26, 38]) {
+  // Fine staggered knurled heat-seal waffle dots along all 4 welded margins
+  for (let p = 44; p < size - 44; p += 11) {
+    const alt = Math.floor(p / 11) % 2 === 0 ? 0 : 4.5;
+    for (const row of [12, 24, 36, 46]) {
       const dot = (dx: number, dy: number) => {
-        hCtx.fillStyle = '#DCDCDC';
+        hCtx.fillStyle = '#E2E2E2';
         hCtx.beginPath();
-        hCtx.arc(dx, dy, 2.2, 0, Math.PI * 2);
+        hCtx.arc(dx, dy, 1.9, 0, Math.PI * 2);
         hCtx.fill();
 
-        sCtx.fillStyle = '#E8E8E8';
+        sCtx.fillStyle = '#ECECEC';
         sCtx.beginPath();
-        sCtx.arc(dx, dy, 2.2, 0, Math.PI * 2);
+        sCtx.arc(dx, dy, 1.9, 0, Math.PI * 2);
         sCtx.fill();
       };
-      dot(p, row);
-      dot(p, size - row);
-      dot(row, p);
-      dot(size - row, p);
+      dot(p + alt, row);
+      dot(p + alt, size - row);
+      dot(row, p + alt);
+      dot(size - row, p + alt);
     }
   }
 
+  // Subtle 4-corner overlapping thin-film fold stacking (authentic OPP bag corner gussets!)
+  const cornerOverlays: Array<Array<[number, number]>> = [
+    [
+      [48, 48],
+      [195, 58],
+      [78, 178],
+    ],
+    [
+      [size - 48, 48],
+      [size - 188, 66],
+      [size - 68, 185],
+    ],
+    [
+      [48, size - 48],
+      [182, size - 64],
+      [66, size - 190],
+    ],
+    [
+      [size - 48, size - 48],
+      [size - 205, size - 60],
+      [size - 74, size - 175],
+    ],
+  ];
+  sCtx.save();
+  sCtx.filter = 'blur(5px)';
+  for (const tri of cornerOverlays) {
+    sCtx.fillStyle = 'rgba(135, 135, 135, 0.34)';
+    sCtx.beginPath();
+    sCtx.moveTo(tri[0][0], tri[0][1]);
+    sCtx.lineTo(tri[1][0], tri[1][1]);
+    sCtx.lineTo(tri[2][0], tri[2][1]);
+    sCtx.closePath();
+    sCtx.fill();
+  }
+  sCtx.restore();
+
   const folds: Array<[number, number, number, number, number]> = [
-    [68, 92, 340, 325, 11],
-    [952, 82, 655, 315, 12],
-    [82, 938, 355, 678, 12],
-    [940, 928, 635, 690, 11],
-    [135, 635, 315, 895, 8],
-    [725, 125, 918, 375, 9],
-    [225, 95, 495, 255, 8],
-    [535, 765, 845, 905, 8],
-    [265, 425, 445, 345, 7],
-    [585, 645, 775, 535, 7],
+    [62, 86, 336, 318, 10],
+    [956, 78, 652, 312, 11],
+    [78, 942, 352, 676, 11],
+    [944, 932, 636, 686, 10],
+    [125, 625, 312, 898, 7.5],
+    [728, 118, 924, 372, 8.5],
+    [215, 92, 492, 248, 7.5],
+    [538, 768, 848, 908, 7.5],
+    [258, 422, 442, 342, 6.5],
+    [588, 648, 778, 532, 6.5],
+    // Subtle corner overlap edge creases
+    [58, 162, 186, 62, 5.5],
+    [size - 62, 172, size - 182, 66, 5.5],
+    [62, size - 178, 178, size - 64, 5.5],
+    [size - 66, size - 168, size - 196, size - 62, 5.5],
   ];
   hCtx.filter = 'blur(4px)';
   for (const [x0, y0, x1, y1, w] of folds) {

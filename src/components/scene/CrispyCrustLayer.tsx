@@ -15,6 +15,7 @@ import {
 } from '../../engine/crustFractureSystem';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
+import { useDebugStore } from '../../store/useDebugStore';
 import type { PouchTouchBridge } from './PackageWrapper';
 import type { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import type { ToyPhysicsParams } from '../../types/toy';
@@ -63,7 +64,9 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   const resetSignal = useGameStore((s) => s.resetSignal);
   const setCrustState = useGameStore((s) => s.setCrustState);
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
+  const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
   const recordCrustCrack = useGameStore((s) => s.recordCrustCrack);
+  const shardInspect = useDebugStore((s) => (import.meta.env.DEV ? s.shardInspect : false));
   const recordShardCrush = useGameStore((s) => s.recordShardCrush);
   const recordSquish = useGameStore((s) => s.recordSquish);
   const markInteracted = useGameStore((s) => s.markInteracted);
@@ -216,6 +219,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     setShattered(true);
     isPressingShellRef.current = false;
     setPackagePressed(false);
+    setActivelyPlaying(false);
     pouchBridgeRef.current.active = false;
     onInteractingChange(false);
 
@@ -358,6 +362,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         isSweepingRef.current = false;
         pouchBridgeRef.current.active = false;
         setPackagePressed(false);
+        setActivelyPlaying(false);
         onInteractingChange(false);
       }
       shellActivePointerRef.current = null;
@@ -431,6 +436,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     shellLastWorldRef.current.copy(e.point);
     shellActivePointerRef.current = e.pointerId;
     setPackagePressed(true);
+    setActivelyPlaying(true);
     if (bagged) {
       pouchBridgeRef.current.active = true;
       pouchBridgeRef.current.worldPoint.copy(e.point);
@@ -876,6 +882,15 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           />
         </mesh>
       ))}
+      {/* Dev-only Shard Collision & Bag Chamber Bounds Inspector (never ships to production!) */}
+      {import.meta.env.DEV && shardInspect && (
+        <group rotation={[0, -potatoRotY, 0]} position={[0, 0.3, 0]}>
+          <mesh raycast={() => null}>
+            <boxGeometry args={[BAG_INNER_HALF_X * 2, 0.56, BAG_INNER_HALF_Z * 2]} />
+            <meshBasicMaterial color="#10B981" wireframe transparent opacity={0.6} depthWrite={false} />
+          </mesh>
+        </group>
+      )}
     </group>
   );
 };

@@ -266,12 +266,18 @@ export class SoftBodyDeformer {
     const resistFactor = 1.24 - params.resistance * 0.62;
     const depthScale = softnessFactor * resistFactor;
 
-    // Use true cross-sectional thickness (minHalfExtent) so pressing NEVER punches through the back side!
-    const holdCurve = 1 - Math.exp(-(holdTime + 0.09) * 3.4);
-    const rawMaxIndent = this.minHalfExtent * (0.34 + params.softness * 0.16) * resistFactor;
+    // Continuous 3-tier tactile force gradient:
+    // - Light touch (0..0.16s): gentle shallow dimple
+    // - Medium press (0.14..0.52s): clear local thumb indent + soft surrounding bulge
+    // - Heavy press (0.48..1.15s): deep smooth compression + full volume-conserving lateral spread
+    const lightPhase = THREE.MathUtils.smoothstep(holdTime, 0.0, 0.16);
+    const mediumPhase = THREE.MathUtils.smoothstep(holdTime, 0.14, 0.52);
+    const heavyPhase = THREE.MathUtils.smoothstep(holdTime, 0.48, 1.15);
+    const holdCurve = 0.22 + lightPhase * 0.24 + mediumPhase * 0.32 + heavyPhase * 0.22;
+    const rawMaxIndent = this.minHalfExtent * (0.34 + params.softness * 0.17) * resistFactor;
     const maxIndent =
       this.maxAllowedIndent !== null ? Math.min(rawMaxIndent, this.maxAllowedIndent) : rawMaxIndent;
-    const targetIndent = maxIndent * (0.4 + 0.6 * holdCurve);
+    const targetIndent = maxIndent * holdCurve;
 
     // Whole-body plush compression under sustained downward finger weight
     const targetSquash = -Math.max(0, localNormal.y) * (0.07 + params.softness * 0.09) * holdCurve;
@@ -290,11 +296,17 @@ export class SoftBodyDeformer {
     const ny = localNormal.y;
     const nz = localNormal.z;
 
-    const dragLen = localDragDelta.length();
+    const rawDragLen = localDragDelta.length();
+    // Clamp sudden huge pointer jumps so rapid swipes NEVER stretch or tear mesh triangles!
+    const dragClampRatio = rawDragLen > 0.16 ? 0.16 / rawDragLen : 1.0;
+    const safeDragX = localDragDelta.x * dragClampRatio;
+    const safeDragY = localDragDelta.y * dragClampRatio;
+    const safeDragZ = localDragDelta.z * dragClampRatio;
+    const dragLen = Math.min(rawDragLen, 0.16);
     // Low-resistance cream stretches dramatically like silky taffy!
     const stretchFactor =
-      (0.95 + params.softness * 1.15 + (1 - params.resistance) * 0.55) *
-      (1.22 - params.friction * 0.35);
+      (0.92 + params.softness * 1.05 + (1 - params.resistance) * 0.48) *
+      (1.2 - params.friction * 0.34);
 
     const rx = px - this.center.x;
     const ry = py - this.center.y;
@@ -368,22 +380,22 @@ export class SoftBodyDeformer {
       // Directional drag stretching + subtle twist
       if (dragLen > 0.0004) {
         const stretchW = Math.exp(-distSq / (2 * radius * radius * 0.72));
-        const sx = localDragDelta.x * stretchFactor * stretchW;
-        const sy = localDragDelta.y * stretchFactor * stretchW;
-        const sz = localDragDelta.z * stretchFactor * stretchW;
+        const sx = safeDragX * stretchFactor * stretchW;
+        const sy = safeDragY * stretchFactor * stretchW;
+        const sz = safeDragZ * stretchFactor * stretchW;
 
         this.disp[i3] += sx * 0.92;
         this.disp[i3 + 1] += sy * 0.92;
         this.disp[i3 + 2] += sz * 0.92;
 
-        this.vel[i3] += sx * 5.8;
-        this.vel[i3 + 1] += sy * 5.8;
-        this.vel[i3 + 2] += sz * 5.8;
+        this.vel[i3] += sx * 5.2;
+        this.vel[i3 + 1] += sy * 5.2;
+        this.vel[i3 + 2] += sz * 5.2;
 
-        const twistScale = 0.075 * stretchW * (0.4 + params.softness * 0.6);
-        const tx = ry * localDragDelta.z - rz * localDragDelta.y;
-        const ty = rz * localDragDelta.x - rx * localDragDelta.z;
-        const tz = rx * localDragDelta.y - ry * localDragDelta.x;
+        const twistScale = 0.07 * stretchW * (0.4 + params.softness * 0.6);
+        const tx = ry * safeDragZ - rz * safeDragY;
+        const ty = rz * safeDragX - rx * safeDragZ;
+        const tz = rx * safeDragY - ry * safeDragX;
         this.disp[i3] += tx * twistScale;
         this.disp[i3 + 1] += ty * twistScale;
         this.disp[i3 + 2] += tz * twistScale;
