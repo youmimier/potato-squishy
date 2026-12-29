@@ -11,8 +11,10 @@ import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
 import { SECRET_MAP, getHiddenSecret, getRegularSecrets } from '../../data/secrets';
 import {
+  DrippingCleftHoney,
   SurpriseBurstRequest,
   SurpriseParticleSystem,
+  WispyHotSteam,
 } from './TactileSurprises';
 import { SecretReveals } from './SecretReveals';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
@@ -549,18 +551,19 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const materialProps = useMemo(() => {
     if (toyId === 'roasted-sweet-potato') {
-      // 1:1 Photorealistic oven-baked sweet potato:
-      // Dry papery maroon-mahogany skin (roughness 0.88) contrasting with wet glossy caramelized honey syrup (0.06)!
+      // 1:1 Reference-matched V-split steaming roasted sweet potato:
+      // Split-atlas maps matte charred purple skin (roughness 0.88) + mirror-wet caramel glaze (0.04)
+      // + craggy glistening golden-amber torn baked flesh (0.18)!
       return {
         vertexColors: true,
         map: textures.map,
         normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(1.4, 1.4),
+        normalScale: new THREE.Vector2(1.65, 1.65),
         roughness: 1.0,
         roughnessMap: textures.roughnessMap,
         metalness: 0.0,
-        clearcoat: 0.14,
-        clearcoatRoughness: 0.42,
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.16,
       };
     }
 
@@ -625,6 +628,14 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         <meshPhysicalMaterial {...materialProps} />
       </mesh>
 
+      {/* 1:1 Reference-matched curling hot steam wisps & dripping V-cleft honey drop */}
+      {toyId === 'roasted-sweet-potato' && (
+        <>
+          <WispyHotSteam deformer={deformer} />
+          <DrippingCleftHoney deformer={deformer} />
+        </>
+      )}
+
       {/* Subtle realistic botanical mint garnish ONLY on chilled White Peach Jelly */}
       {toyId === 'peach-jelly' && <RealisticMintGarnish deformer={deformer} />}
 
@@ -647,7 +658,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
  */
 const RealisticMintGarnish: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
   const leafGroupRef = useRef<THREE.Group>(null);
-  const basePos = useMemo(() => new THREE.Vector3(0.04, 1.78, -0.05), []);
+  const basePos = useMemo(() => new THREE.Vector3(0.04, 1.48, -0.05), []);
   const anchorIdx = useMemo(() => deformer.findNearestVertex(basePos), [deformer, basePos]);
   const livePos = useMemo(() => new THREE.Vector3(), []);
   const dispScratch = useMemo(() => new THREE.Vector3(), []);

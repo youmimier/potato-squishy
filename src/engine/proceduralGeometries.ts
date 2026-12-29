@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { ToyId } from '../types/toy';
 
-// Deterministic seeded PRNG so realistic textures & tuber knuckles are consistent and rich
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -60,14 +59,7 @@ function fbm3(x: number, y: number, z: number): number {
 }
 
 /**
- * 1:1 Botanical Roasted Sweet Potato (烟薯25号 / 窑烤蜜薯) surface evaluator.
- *
- * Key real-world anatomical traits:
- * - Natural ~2.35:1 fusiform root tuber proportion (never a symmetrical cartoon oval)
- * - Asymmetric ends: left blunt stem-neck vs right slender curved root-tail
- * - Gentle natural S-curve & lumpy organic root knuckles
- * - Longitudinal baking-shrinkage furrows & subtle oven-baked skin blisters
- * - Slight recessed roasted burst-split along upper shoulder where honey flesh peeks out
+ * Intact organic sweet-potato evaluator (used for Crispy Caramel Sweet Potato core & shell).
  */
 export function evaluateSweetPotatoPoint(
   ux: number,
@@ -78,58 +70,32 @@ export function evaluateSweetPotatoPoint(
   const absX = Math.abs(ux);
   const theta = Math.atan2(uy, uz);
 
-  // Asymmetric botanical spindle taper:
-  // Left side (ux < 0) is slightly fuller with a blunt snapped stem-neck;
-  // Right side (ux > 0) tapers further into a real crooked root tail!
-  const sideAsym = ux < 0 ? 0.92 : 1.08;
-  const taperBase = Math.max(0.015, 1 - Math.pow(absX, 2.05) * (ux > 0 ? 0.91 : 0.84));
-  const taper = Math.pow(taperBase, 0.54) * (1.04 - ux * 0.09);
+  const sideAsym = ux < 0 ? 0.94 : 1.06;
+  const taperBase = Math.max(0.015, 1 - Math.pow(absX, 2.05) * (ux > 0 ? 0.9 : 0.84));
+  const taper = Math.pow(taperBase, 0.54) * (1.03 - ux * 0.08);
 
-  // Pinched realistic woody root tips at the very ends
   const tipPinch = THREE.MathUtils.smoothstep(absX, 0.88, 1.0);
-  const tipRadiusScale = 1 - tipPinch * (ux > 0 ? 0.42 : 0.28);
+  const tipRadiusScale = 1 - tipPinch * (ux > 0 ? 0.4 : 0.28);
 
-  // Natural crooked root bend (subtle banana lift + slight horizontal S-sway)
-  const bendY = (ux * ux - 0.34) * 0.19 + Math.sin(ux * 2.3 + 0.4) * 0.045;
-  const bendZ = Math.sin(ux * 2.7 - 0.3) * 0.095;
+  const bendY = (ux * ux - 0.34) * 0.16 + Math.sin(ux * 2.3 + 0.4) * 0.038;
+  const bendZ = Math.sin(ux * 2.7 - 0.3) * 0.08;
 
-  // Organic tuber lumps / knuckles + natural root waist undulations
-  const lump = (fbm3(ux * 2.2 + 0.7, uy * 2.2 - 1.1, uz * 2.2 + 2.3) - 0.5) * 0.19;
-  // Longitudinal root-tuber grooves & oven-roasted papery skin wrinkles
+  const lump = (fbm3(ux * 2.2 + 0.7, uy * 2.2 - 1.1, uz * 2.2 + 2.3) - 0.5) * 0.17;
   const rootGroove =
     Math.sin(theta * 6 + ux * 1.1 + fbm3(ux * 3, uy * 3, uz * 3) * 2.2) *
-    0.032 *
+    0.028 *
     (1 - absX * 0.65);
-  const roastWrinkle =
-    (fbm3(ux * 9.5 + 3.1, theta * 2.6, uz * 7.2) - 0.5) * 0.036 * (1 - tipPinch * 0.6);
 
-  // Subtle roasted blister puffs on upper surface
-  const blisterField = smoothNoise3(ux * 6.5 + 8.2, uy * 6.5, uz * 6.5 - 3.1);
-  const blister =
-    uy > 0.15 ? Math.max(0, blisterField - 0.66) * 0.14 * (1 - absX * 0.6) : 0;
+  let x = ux * 1.28 * sideAsym;
+  let y = uy * 0.58 * taper * tipRadiusScale + bendY;
+  let z = uz * 0.63 * taper * tipRadiusScale + bendZ;
 
-  let x = ux * 1.56 * sideAsym;
-  let y = uy * 0.68 * taper * tipRadiusScale + bendY;
-  let z = uz * 0.74 * taper * tipRadiusScale + bendZ;
-
-  // Realistic baked-skin burst crease along upper-front shoulder (small indented seam!)
-  const splitU = (ux - 0.04) / 0.56;
-  const splitV = (uy - 0.56) / 0.24;
-  const splitW = (uz - 0.42) / 0.32;
-  const splitR2 = splitU * splitU + splitV * splitV + splitW * splitW;
-  let splitIndent = 0;
-  if (splitR2 < 1.0 && scaleOffset <= 1.01) {
-    const seamT = 1 - splitR2;
-    splitIndent = -0.042 * seamT * seamT;
+  if (y < -0.38) {
+    y = -0.38 + (y + 0.38) * 0.32;
   }
 
-  // Natural flat resting contact belly on the stoneware plate
-  if (y < -0.44) {
-    y = -0.44 + (y + 0.44) * 0.32;
-  }
-
-  const radial = (1 + lump + rootGroove + roastWrinkle + blister + splitIndent) * scaleOffset;
-  x *= (1 + lump * 0.22) * scaleOffset;
+  const radial = (1 + lump + rootGroove) * scaleOffset;
+  x *= (1 + lump * 0.2) * scaleOffset;
   y *= radial;
   z *= radial;
 
@@ -137,16 +103,192 @@ export function evaluateSweetPotatoPoint(
 }
 
 /**
- * High-subdivision 3D geometry builder for all 4 toys.
- * Uses neutral-white vertex colors where 1024x1024 photorealistic PBR albedo maps carry color detail,
- * allowing SoftBodyDeformer's live crevice AO / strain shading to modulate cleanly on top!
+ * Merges multiple indexed BufferGeometries (matching position, normal, uv, color) into one BufferGeometry.
  */
+function mergeBufferGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (const g of geos) {
+    totalVerts += g.attributes.position.count;
+    totalIndices += g.index ? g.index.count : g.attributes.position.count;
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const colors = new Float32Array(totalVerts * 3);
+  const indices = new Uint32Array(totalIndices);
+
+  let vOff = 0;
+  let iOff = 0;
+
+  for (const g of geos) {
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const norm = g.attributes.normal as THREE.BufferAttribute;
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    const col = g.attributes.color as THREE.BufferAttribute;
+
+    positions.set(pos.array as Float32Array, vOff * 3);
+    normals.set(norm.array as Float32Array, vOff * 3);
+    uvs.set(uv.array as Float32Array, vOff * 2);
+    colors.set(col.array as Float32Array, vOff * 3);
+
+    if (g.index) {
+      const idxArr = g.index.array;
+      for (let i = 0; i < idxArr.length; i++) {
+        indices[iOff + i] = idxArr[i] + vOff;
+      }
+      iOff += idxArr.length;
+    } else {
+      for (let i = 0; i < pos.count; i++) {
+        indices[iOff + i] = vOff + i;
+      }
+      iOff += pos.count;
+    }
+
+    vOff += pos.count;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  return merged;
+}
+
+/**
+ * 1:1 Reference-Matched V-Split Broken Steaming Roasted Sweet Potato!
+ *
+ * Sculpted as two plump roasted halves joined at the bottom hinge and broken open into a V-cleft:
+ * - Left half & right half tilted gently outward (~24° each) and slightly turned toward camera
+ * - Outer skin: plump dark-burgundy charred wrinkled sweet-potato body tapering to organic ends
+ * - Broken inner cross-section: craggy, fibrous, torn baked golden-amber sweet potato flesh!
+ * - Uses Split-Atlas UVs: u in [0.02, 0.48] = roasted purple glazed skin, u in [0.52, 0.98] = craggy honey flesh!
+ */
+function buildBrokenSplitSweetPotatoGeometry(): THREE.BufferGeometry {
+  const buildHalf = (side: -1 | 1): THREE.BufferGeometry => {
+    // Each half uses a high-density 56x40 sphere -> ~2,300 verts per half (~4,600 total)
+    const geo = new THREE.SphereGeometry(1, 56, 40);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const uvAttr = geo.attributes.uv as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+
+    const seedOffset = side === -1 ? 0.0 : 17.3;
+
+    for (let i = 0; i < pos.count; i++) {
+      const ux = pos.getX(i);
+      const uy = pos.getY(i);
+      const uz = pos.getZ(i);
+
+      // For side = -1 (left half): cut face is at ux > 0 (right side of left half), outer body extends to ux < 0
+      // For side = +1 (right half): cut face is at ux < 0 (left side of right half), outer body extends to ux > 0
+      const towardCut = side === -1 ? ux : -ux; // +1 at center of broken flesh face, -1 at outer tapered potato tip
+      const radial2D = Math.sqrt(uy * uy + uz * uz);
+      const theta = Math.atan2(uy, uz);
+
+      // Outer body plump cylindrical-tapered silhouette
+      const outerT = Math.max(0, -towardCut); // 0 at break rim -> 1 at outer root tip
+      const bodyTaper = Math.pow(Math.max(0.04, 1 - Math.pow(outerT, 2.3) * 0.88), 0.46);
+
+      // Natural organic potato cross-section lumpiness + oven-shrinkage wrinkles
+      const lump =
+        (fbm3(ux * 2.5 + seedOffset, uy * 2.5, uz * 2.5) - 0.5) * 0.14 +
+        Math.sin(theta * 5 + ux * 1.6 + seedOffset) * 0.025;
+      const crossR = 0.56 * bodyTaper * (1 + lump);
+
+      let lx: number;
+      let ly = uy * crossR * 0.98;
+      let lz = uz * crossR * 1.04;
+
+      // Determine whether this vertex lies on the craggy broken golden flesh face vs the charred outer skin!
+      const isFlesh = towardCut > 0.04;
+
+      if (isFlesh) {
+        // Compress the hemisphere into a thick, craggy, torn baked sweet-potato cross-section!
+        // Multi-octave rocky/fibrous tear displacement (just like real hand-broken hot yam chunks!)
+        const cragLarge = (fbm3(uy * 3.4 + seedOffset, uz * 3.4 + 4.1, 1.2) - 0.45) * 0.22;
+        const cragMed = (fbm3(uy * 7.8 - 2.3, uz * 7.8 + seedOffset, 3.7) - 0.5) * 0.1;
+        const cragFine = (fbm3(uy * 15.0, uz * 15.0, seedOffset) - 0.5) * 0.04;
+        // Center of broken face bulges slightly outward in ragged torn chunks
+        const faceMask = THREE.MathUtils.smoothstep(towardCut, 0.04, 0.35);
+        const rimShelf = Math.pow(Math.max(0, 1 - radial2D), 0.7) * 0.09;
+
+        const cutDepth = (rimShelf + (cragLarge + cragMed + cragFine) * faceMask) * (side === -1 ? 1 : -1);
+        lx = cutDepth;
+
+        // Slight jagged tear along the rim edge so the border between skin and flesh looks torn, NOT a CAD circle!
+        const rimJag = (fbm3(theta * 3.2 + seedOffset, 2.1, 5.4) - 0.5) * 0.045 * (1 - faceMask);
+        ly *= 1 + rimJag;
+        lz *= 1 + rimJag;
+
+        // Map broken flesh cleanly to RIGHT half of 1024x1024 PBR Atlas: u in [0.54, 0.96], v in [0.06, 0.94]
+        const fu = 0.75 + (uz * 0.21);
+        const fv = 0.5 + (uy * 0.44);
+        uvAttr.setXY(i, THREE.MathUtils.clamp(fu, 0.525, 0.975), THREE.MathUtils.clamp(fv, 0.03, 0.97));
+      } else {
+        // Outer roasted sweet potato body extending away from the V-break
+        const bodyLen = 1.02;
+        const bodyAxial = -outerT * bodyLen * (side === -1 ? 1 : -1);
+        // Subtle oven-baked skin wrinkles
+        const skinWrinkle = (fbm3(outerT * 8.5 + seedOffset, theta * 2.2, 1.5) - 0.5) * 0.028;
+        lx = bodyAxial;
+        ly *= 1 + skinWrinkle;
+        lz *= 1 + skinWrinkle;
+
+        // Map outer skin cleanly to LEFT half of 1024x1024 PBR Atlas: u in [0.03, 0.47], v in [0, 1]
+        // u = 0.47 right at the charred torn rim edge -> u = 0.03 at the outer tapered end!
+        const su = THREE.MathUtils.lerp(0.47, 0.03, outerT);
+        const sv = (theta / (Math.PI * 2) + 1) % 1;
+        uvAttr.setXY(i, su, sv);
+      }
+
+      pos.setXYZ(i, lx, ly, lz);
+      colors[i * 3] = 1;
+      colors[i * 3 + 1] = 1;
+      colors[i * 3 + 2] = 1;
+    }
+
+    uvAttr.needsUpdate = true;
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    // Pose each half exactly like the reference photo:
+    // Tilted open into a generous V-cleft, resting cleanly at the bottom hinge, angled slightly toward camera!
+    const mat = new THREE.Matrix4();
+    const rot = new THREE.Euler(
+      side === -1 ? 0.1 : 0.14,
+      side === -1 ? 0.34 : -0.38,
+      side === -1 ? 0.34 : -0.38,
+      'YXZ',
+    );
+    const offset = new THREE.Vector3(
+      side === -1 ? -0.19 : 0.2,
+      side === -1 ? 0.04 : 0.0,
+      side === -1 ? 0.02 : -0.02,
+    );
+    mat.compose(offset, new THREE.Quaternion().setFromEuler(rot), new THREE.Vector3(0.92, 0.92, 0.92));
+    geo.applyMatrix4(mat);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const leftHalf = buildHalf(-1);
+  const rightHalf = buildHalf(1);
+  const merged = mergeBufferGeometries([leftHalf, rightHalf]);
+
+  recenterAbovePlate(merged);
+  merged.computeVertexNormals();
+  return merged;
+}
+
 export function createToyGeometry(toyId: ToyId): THREE.BufferGeometry {
   if (toyId === 'roasted-sweet-potato') {
-    return buildSweetPotatoMesh(false);
+    return buildBrokenSplitSweetPotatoGeometry();
   }
   if (toyId === 'crispy-sweet-potato') {
-    return buildSweetPotatoMesh(true);
+    return buildIntactSweetPotatoMesh();
   }
   if (toyId === 'purple-yam-cream') {
     return buildPurpleYamMontBlancGeometry();
@@ -154,9 +296,6 @@ export function createToyGeometry(toyId: ToyId): THREE.BufferGeometry {
   return buildRealPeachJellyGeometry();
 }
 
-/**
- * Outer realistic dipped amber-caramel / candied-sugar shell snugly hugging the sweet potato.
- */
 export function createCrispyShellGeometry(): THREE.BufferGeometry {
   const geo = new THREE.SphereGeometry(1, 72, 48);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -167,7 +306,6 @@ export function createCrispyShellGeometry(): THREE.BufferGeometry {
     const uy = pos.getY(i);
     const uz = pos.getZ(i);
 
-    // Subtle pooled sugar-glaze drip thickness near the underside
     const dripPool = uy < -0.2 ? 0.025 * (-uy - 0.2) : 0;
     const glazeVar = 1.048 + dripPool + (fbm3(ux * 4.5 + 4, uy * 4.5, uz * 4.5) - 0.5) * 0.024;
     const p = evaluateSweetPotatoPoint(ux, uy, uz, glazeVar);
@@ -184,9 +322,8 @@ export function createCrispyShellGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function buildSweetPotatoMesh(isPeeledHoneyCore: boolean): THREE.BufferGeometry {
-  // High-detail 84x56 mesh (~4,800 vertices): captures fine real root wrinkles & thumbprint creases at 60 FPS!
-  const geo = new THREE.SphereGeometry(1, 84, 56);
+function buildIntactSweetPotatoMesh(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 80, 52);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -196,17 +333,13 @@ function buildSweetPotatoMesh(isPeeledHoneyCore: boolean): THREE.BufferGeometry 
     const uy = pos.getY(i);
     const uz = pos.getZ(i);
 
-    const p = evaluateSweetPotatoPoint(ux, uy, uz, isPeeledHoneyCore ? 0.99 : 1.0);
+    const p = evaluateSweetPotatoPoint(ux, uy, uz, 0.99);
     pos.setXYZ(i, p.x, p.y, p.z);
 
-    // Cylindrical-axial UV mapping along the sweet potato length (X) and circumference (theta)
-    // Eliminates polar pinching at the top/bottom and aligns longitudinal skin fibers & wrinkles 1:1!
     const uAxial = THREE.MathUtils.clamp((ux + 1) * 0.5, 0.002, 0.998);
     const vWrap = (Math.atan2(uy, uz) / (Math.PI * 2) + 1) % 1;
     uvAttr.setXY(i, uAxial, vWrap);
 
-    // Neutral white base vertex color so 1024x1024 photo-real albedo map renders faithfully
-    // while SoftBodyDeformer dynamically darkens pressed crevices & warms bulged rims!
     colors[i * 3] = 1.0;
     colors[i * 3 + 1] = 1.0;
     colors[i * 3 + 2] = 1.0;
@@ -219,15 +352,11 @@ function buildSweetPotatoMesh(isPeeledHoneyCore: boolean): THREE.BufferGeometry 
   return geo;
 }
 
-/**
- * Photorealistic Japanese Pâtisserie Purple Sweet Potato Mont Blanc / Cream Tart Dome.
- */
 function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
   const geo = new THREE.SphereGeometry(1, 76, 56);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
 
-  // Authentic natural purple sweet potato & fresh unbleached Chantilly cream tones (non-cartoon!)
   const cYamDark = new THREE.Color('#4A2859');
   const cYamMid = new THREE.Color('#6E4380');
   const cYamLight = new THREE.Color('#8E64A0');
@@ -248,7 +377,6 @@ function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
         ? 0.96 * Math.pow(lowerBelly, 0.68)
         : (1.0 - Math.pow((h - 0.44) / 0.56, 1.42)) * 0.88 + 0.035;
 
-    // Fine 8-flute star-tip French piping ridges + organic hand-piped slight asymmetry
     const twist = h * 4.8;
     const flute = Math.cos(theta * 8 - twist);
     const fluteMask =
@@ -259,11 +387,11 @@ function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
     const tipDrift = Math.pow(Math.max(0, h - 0.74) / 0.26, 2.1) * 0.16;
     const rHoriz = Math.sqrt(ux * ux + uz * uz) || 1e-4;
 
-    const x = (ux / rHoriz) * radial * 0.98 + tipDrift;
-    let y = (h - 0.46) * 1.54;
-    const z = (uz / rHoriz) * radial * 0.98 + tipDrift * 0.3;
+    const x = (ux / rHoriz) * radial * 0.84 + tipDrift * 0.85;
+    let y = (h - 0.46) * 1.32;
+    const z = (uz / rHoriz) * radial * 0.84 + tipDrift * 0.25;
 
-    if (h < 0.14) y = -0.7 + h * 0.45;
+    if (h < 0.14) y = -0.6 + h * 0.38;
 
     pos.setXYZ(i, x, y, z);
 
@@ -287,15 +415,11 @@ function buildPurpleYamMontBlancGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/**
- * Photorealistic Japanese Hakuto White-Peach Jelly (translucent organic ripe peach form).
- */
 function buildRealPeachJellyGeometry(): THREE.BufferGeometry {
   const geo = new THREE.SphereGeometry(1, 72, 52);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
 
-  // Authentic natural Hakuto white-peach coloration (ivory-cream base -> natural rosy blush, never neon!)
   const cIvory = new THREE.Color('#F5EFE5');
   const cPalePeach = new THREE.Color('#EFC3BC');
   const cRipeBlush = new THREE.Color('#DC8B8E');
@@ -309,23 +433,22 @@ function buildRealPeachJellyGeometry(): THREE.BufferGeometry {
 
     const h = (uy + 1) * 0.5;
     const tipPinch = Math.pow(Math.max(0, h - 0.62) / 0.38, 2.0);
-    const tipLift = tipPinch * 0.2;
-    const organicAsym = (fbm3(ux * 2.5 + 3, uy * 2.5, uz * 2.5) - 0.5) * 0.045;
-    const widthProfile = 1.04 - tipPinch * 0.2 + Math.sin(h * Math.PI) * 0.07 + organicAsym;
+    const tipLift = tipPinch * 0.17;
+    const organicAsym = (fbm3(ux * 2.5 + 3, uy * 2.5, uz * 2.5) - 0.5) * 0.04;
+    const widthProfile = 1.02 - tipPinch * 0.19 + Math.sin(h * Math.PI) * 0.065 + organicAsym;
 
-    // Realistic natural peach suture cleft
     const frontMask = THREE.MathUtils.smoothstep(uz, -0.05, 0.85);
     const seamGauss = Math.exp(-(ux * ux) / 0.048);
     const heightMask = Math.sin(Math.pow(h, 0.85) * Math.PI);
-    const cleftDepth = 0.135 * seamGauss * frontMask * heightMask;
+    const cleftDepth = 0.115 * seamGauss * frontMask * heightMask;
 
-    const cheekFull = 0.048 * Math.exp(-Math.pow(Math.abs(ux) - 0.44, 2) / 0.14) * heightMask;
+    const cheekFull = 0.042 * Math.exp(-Math.pow(Math.abs(ux) - 0.44, 2) / 0.14) * heightMask;
 
-    const x = ux * (1.03 * widthProfile + cheekFull);
-    let y = uy * 0.91 + tipLift;
-    const z = uz * (0.96 * widthProfile) - cleftDepth;
+    const x = ux * (0.86 * widthProfile + cheekFull);
+    let y = uy * 0.77 + tipLift;
+    const z = uz * (0.82 * widthProfile) - cleftDepth;
 
-    if (y < -0.76) y = -0.76 + (y + 0.76) * 0.25;
+    if (y < -0.64) y = -0.64 + (y + 0.64) * 0.25;
 
     pos.setXYZ(i, x, y, z);
 
@@ -361,13 +484,9 @@ function recenterAbovePlate(geo: THREE.BufferGeometry): void {
   geo.computeBoundingSphere();
 }
 
-/**
- * Converts a grayscale height canvas into a true tangent-space RGB NormalMap (Sobel filter)
- * so every papery roasted wrinkle, root lenticel, blister, and fiber catches real sunlight!
- */
 function heightCanvasToNormalTexture(
   heightCanvas: HTMLCanvasElement,
-  strength = 3.2,
+  strength = 3.6,
 ): THREE.CanvasTexture {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
@@ -382,7 +501,7 @@ function heightCanvasToNormalTexture(
   const dst = dstImg.data;
 
   const sample = (x: number, y: number): number => {
-    const cx = ((x % w) + w) % w;
+    const cx = Math.max(0, Math.min(w - 1, x));
     const cy = ((y % h) + h) % h;
     return src[(cy * w + cx) * 4] / 255;
   };
@@ -414,7 +533,7 @@ function heightCanvasToNormalTexture(
   nCtx.putImageData(dstImg, 0, 0);
   const tex = new THREE.CanvasTexture(normCanvas);
   tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;
 }
 
@@ -424,13 +543,9 @@ export interface PhotorealTextureSet {
   roughnessMap: THREE.CanvasTexture;
 }
 
-/**
- * Generates high-resolution 1024x1024 PBR texture maps (Albedo + Tangent Normal + Roughness)
- * modeled 1:1 after real food photography!
- */
 export function createMicroSurfaceTextures(toyId: ToyId): PhotorealTextureSet {
   if (toyId === 'roasted-sweet-potato') {
-    return buildRealRoastedSweetPotatoTextures();
+    return buildSplitAtlasRoastedSweetPotatoTextures();
   }
   if (toyId === 'crispy-sweet-potato') {
     return buildRealPeeledHoneyFleshTextures();
@@ -442,17 +557,16 @@ export function createMicroSurfaceTextures(toyId: ToyId): PhotorealTextureSet {
 }
 
 /**
- * 1:1 Real Oven-Baked Sweet Potato (烤红薯) 1024x1024 PBR Texture Suite:
- * - Authentic burgundy-maroon / mahogany papery roasted skin (u = axial length, v = circumference)
- * - Longitudinal papery oven-shrinkage wrinkles & fibrous root creases
- * - Recessed dark-brown root lenticels & sunken root-bud eyes (红薯芽眼)
- * - Oven-charred dark blistered scorch patches
- * - Realistic cracked-open moist golden-orange fibrous flesh peek on upper shoulder
- * - Glistening sticky dark-amber caramelized honey-oil ooze drips (roughness 0.06 vs skin 0.90!)
+ * 1:1 Reference-Matched Split-Atlas 1024x1024 PBR Texture Suite for the V-Split Roasted Sweet Potato:
+ * - LEFT HALF (x in [0, 512]): Charred purple-burgundy wrinkled sweet-potato skin with mirror-wet
+ *   caramelized honey glaze streaks & blackened roast edges right along the break rim (x -> 512)!
+ * - RIGHT HALF (x in [512, 1024]): Craggy, fibrous, glistening golden-amber baked sweet-potato flesh
+ *   (bright yellow-gold outer rim -> deep caramelized marmalade-orange wet crags in the heart!).
  */
-function buildRealRoastedSweetPotatoTextures(): PhotorealTextureSet {
+function buildSplitAtlasRoastedSweetPotatoTextures(): PhotorealTextureSet {
   const size = 1024;
-  const rng = mulberry32(20261229);
+  const half = 512;
+  const rng = mulberry32(20261502);
 
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = size;
@@ -469,338 +583,291 @@ function buildRealRoastedSweetPotatoTextures(): PhotorealTextureSet {
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  // 1. Base real sweet-potato skin: earthy burgundy-mahogany-reddish brown gradient
-  const baseGrad = aCtx.createLinearGradient(0, 0, size, 0);
-  baseGrad.addColorStop(0.0, '#4E231D');
-  baseGrad.addColorStop(0.14, '#6F2C2B');
-  baseGrad.addColorStop(0.42, '#7D3532');
-  baseGrad.addColorStop(0.72, '#6A2929');
-  baseGrad.addColorStop(0.9, '#57231E');
-  baseGrad.addColorStop(1.0, '#421C16');
-  aCtx.fillStyle = baseGrad;
-  aCtx.fillRect(0, 0, size, size);
+  // =========================================================================
+  // LEFT HALF (0..512): CHARRED PURPLE-BURGUNDY ROASTED SWEET POTATO SKIN
+  // =========================================================================
+  const skinBase = aCtx.createLinearGradient(0, 0, half, 0);
+  skinBase.addColorStop(0.0, '#3C2023');
+  skinBase.addColorStop(0.35, '#592B30');
+  skinBase.addColorStop(0.74, '#632F2D');
+  skinBase.addColorStop(0.92, '#341612'); // Charred dark edge approaching the break rim!
+  skinBase.addColorStop(1.0, '#1B0B08');
+  aCtx.fillStyle = skinBase;
+  aCtx.fillRect(0, 0, half, size);
 
-  // Neutral mid-height & dry papery matte skin roughness (0.88 = #E0E0E0)
   hCtx.fillStyle = '#808080';
-  hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#DFDFDF';
-  rCtx.fillRect(0, 0, size, size);
+  hCtx.fillRect(0, 0, half, size);
+  // Dry papery dusty roasted skin base roughness (~0.88)
+  rCtx.fillStyle = '#E0E0E0';
+  rCtx.fillRect(0, 0, half, size);
 
-  // 2. Organic skin mottling: warm roasted sienna, dusty maroon & subtle pale papery dry skin areas
-  for (let i = 0; i < 420; i++) {
-    const x = rng() * size;
+  // Subtle dusty pale-lavender/taupe oven-baked skin mottling (exact match to photo's weathered purple skin!)
+  for (let i = 0; i < 280; i++) {
+    const x = rng() * (half - 20);
     const y = rng() * size;
-    const rx = 22 + rng() * 95;
-    const ry = 14 + rng() * 55;
-    const g = aCtx.createRadialGradient(x, y, 2, x, y, rx);
-    const pick = rng();
-    if (pick < 0.38) {
-      // Deep purplish-maroon skin patch
-      g.addColorStop(0, 'rgba(72, 23, 30, 0.34)');
-      g.addColorStop(1, 'rgba(72, 23, 30, 0)');
-    } else if (pick < 0.72) {
-      // Toasted warm russet-cinnamon skin patch
-      g.addColorStop(0, 'rgba(148, 72, 46, 0.28)');
-      g.addColorStop(1, 'rgba(148, 72, 46, 0)');
+    const rad = 18 + rng() * 68;
+    const g = aCtx.createRadialGradient(x, y, 2, x, y, rad);
+    const p = rng();
+    if (p < 0.4) {
+      g.addColorStop(0, 'rgba(138, 96, 98, 0.24)'); // Dusty matte mauve-purple bloom
+      g.addColorStop(1, 'rgba(138, 96, 98, 0)');
+    } else if (p < 0.75) {
+      g.addColorStop(0, 'rgba(42, 16, 18, 0.36)'); // Deep burgundy shadow
+      g.addColorStop(1, 'rgba(42, 16, 18, 0)');
     } else {
-      // Papery dry pale-tan toasted skin dust (authentic oven-baked look!)
-      g.addColorStop(0, 'rgba(176, 122, 92, 0.22)');
-      g.addColorStop(1, 'rgba(176, 122, 92, 0)');
+      g.addColorStop(0, 'rgba(128, 58, 28, 0.3)'); // Roasted russet caramel
+      g.addColorStop(1, 'rgba(128, 58, 28, 0)');
     }
-    aCtx.save();
-    aCtx.translate(x, y);
-    aCtx.scale(1, ry / rx);
     aCtx.fillStyle = g;
     aCtx.beginPath();
-    aCtx.arc(0, 0, rx, 0, Math.PI * 2);
+    aCtx.arc(x, y, rad, 0, Math.PI * 2);
     aCtx.fill();
-    aCtx.restore();
   }
 
-  // 3. Longitudinal papery baked-skin shrinkage wrinkles (crucial for 1:1 roasted sweet potato realism!)
-  for (let i = 0; i < 680; i++) {
+  // Deep longitudinal papery skin shrinkage creases
+  for (let i = 0; i < 420; i++) {
+    const x0 = rng() * (half - 40);
     const y = rng() * size;
-    const x0 = rng() * size * 0.85;
-    const len = 70 + rng() * 260;
-    const isCrease = rng() > 0.35;
-
+    const len = 40 + rng() * 140;
+    const dark = rng() > 0.35;
+    aCtx.strokeStyle = dark
+      ? `rgba(28, 12, 14, ${0.2 + rng() * 0.26})`
+      : `rgba(155, 112, 108, ${0.12 + rng() * 0.14})`;
+    aCtx.lineWidth = 0.8 + rng() * 2.0;
     aCtx.beginPath();
-    hCtx.beginPath();
-    let cx = x0;
-    let cy = y;
-    aCtx.moveTo(cx, cy);
-    hCtx.moveTo(cx, cy);
-    const steps = 6;
-    for (let s = 1; s <= steps; s++) {
-      cx += len / steps;
-      cy += (rng() - 0.5) * 8;
-      aCtx.lineTo(cx, cy);
-      hCtx.lineTo(cx, cy);
-    }
-
-    aCtx.strokeStyle = isCrease
-      ? `rgba(42, 15, 13, ${0.14 + rng() * 0.22})`
-      : `rgba(168, 102, 74, ${0.09 + rng() * 0.14})`;
-    aCtx.lineWidth = 0.8 + rng() * 2.2;
+    aCtx.moveTo(x0, y);
+    aCtx.lineTo(Math.min(half - 2, x0 + len), y + (rng() - 0.5) * 14);
     aCtx.stroke();
 
-    hCtx.strokeStyle = isCrease
-      ? `rgba(40, 40, 40, ${0.22 + rng() * 0.35})`
-      : `rgba(215, 215, 215, ${0.18 + rng() * 0.28})`;
-    hCtx.lineWidth = 1.2 + rng() * 2.8;
+    hCtx.strokeStyle = dark ? 'rgba(32,32,32,0.45)' : 'rgba(220,220,220,0.32)';
+    hCtx.lineWidth = 1.4 + rng() * 2.2;
+    hCtx.beginPath();
+    hCtx.moveTo(x0, y);
+    hCtx.lineTo(Math.min(half - 2, x0 + len), y + (rng() - 0.5) * 14);
     hCtx.stroke();
   }
 
-  // 4. Authentic horizontal sweet-potato skin lenticels & tiny root pores (横向皮孔)
-  for (let i = 0; i < 420; i++) {
-    const x = 40 + rng() * (size - 80);
+  // Authentic horizontal root lenticels & sunken root eyes
+  for (let i = 0; i < 240; i++) {
+    const x = 18 + rng() * (half - 42);
     const y = rng() * size;
-    const hLen = 5 + rng() * 16;
-
-    // On axial-U / wrap-V mapping, circumferential lenticels run along V (vertical on canvas)
-    aCtx.strokeStyle = `rgba(38, 14, 12, ${0.28 + rng() * 0.36})`;
-    aCtx.lineWidth = 1.0 + rng() * 1.3;
+    const hLen = 6 + rng() * 16;
+    aCtx.strokeStyle = 'rgba(24, 10, 10, 0.45)';
+    aCtx.lineWidth = 1.2;
     aCtx.beginPath();
     aCtx.moveTo(x, y);
-    aCtx.lineTo(x + (rng() - 0.5) * 2.5, y + hLen);
+    aCtx.lineTo(x + (rng() - 0.5) * 2, y + hLen);
     aCtx.stroke();
 
-    hCtx.strokeStyle = 'rgba(28, 28, 28, 0.52)';
-    hCtx.lineWidth = 1.6;
+    hCtx.strokeStyle = 'rgba(22, 22, 22, 0.55)';
+    hCtx.lineWidth = 1.7;
     hCtx.beginPath();
     hCtx.moveTo(x, y);
     hCtx.lineTo(x, y + hLen);
     hCtx.stroke();
   }
 
-  // 5. Recessed Sweet-Potato Root-Bud Eyes (红薯芽眼 — small dark pits with faint radiating skin creases!)
-  for (let i = 0; i < 32; i++) {
-    const x = 90 + rng() * (size - 180);
+  // Heavy charred black-caramelized patches near the broken rim (exact match to photo's burnt-glazed rim!)
+  for (let i = 0; i < 38; i++) {
+    const x = half * 0.56 + rng() * (half * 0.42);
     const y = rng() * size;
-    const rad = 4.5 + rng() * 5.5;
-
-    // Dark recessed eye pit
-    const pitG = aCtx.createRadialGradient(x, y, 0.5, x, y, rad * 1.9);
-    pitG.addColorStop(0, 'rgba(28, 10, 8, 0.85)');
-    pitG.addColorStop(0.5, 'rgba(66, 28, 22, 0.45)');
-    pitG.addColorStop(1, 'rgba(66, 28, 22, 0)');
-    aCtx.fillStyle = pitG;
+    const rx = 20 + rng() * 62;
+    const ry = 28 + rng() * 88;
+    const cg = aCtx.createRadialGradient(x, y, 2, x, y, ry);
+    cg.addColorStop(0, 'rgba(18, 7, 5, 0.85)');
+    cg.addColorStop(0.6, 'rgba(58, 22, 10, 0.48)');
+    cg.addColorStop(1, 'rgba(58, 22, 10, 0)');
+    aCtx.save();
+    aCtx.translate(x, y);
+    aCtx.scale(rx / ry, 1);
+    aCtx.fillStyle = cg;
     aCtx.beginPath();
-    aCtx.arc(x, y, rad * 1.9, 0, Math.PI * 2);
+    aCtx.arc(0, 0, ry, 0, Math.PI * 2);
     aCtx.fill();
-
-    // Matching deep height dimple with raised lip
-    const hG = hCtx.createRadialGradient(x, y, 0.5, x, y, rad * 2.1);
-    hG.addColorStop(0, 'rgba(15, 15, 15, 0.92)');
-    hG.addColorStop(0.65, 'rgba(165, 165, 165, 0.42)');
-    hG.addColorStop(1, 'rgba(128, 128, 128, 0)');
-    hCtx.fillStyle = hG;
-    hCtx.beginPath();
-    hCtx.arc(x, y, rad * 2.1, 0, Math.PI * 2);
-    hCtx.fill();
+    aCtx.restore();
   }
 
-  // 6. Oven-charred dark blistered roast patches (焦斑烤痕)
-  for (let i = 0; i < 54; i++) {
-    const x = 70 + rng() * (size - 140);
+  // MIRROR-WET CARAMELIZED HONEY GLAZE SHEETS & DRIP RIVULETS ON SKIN (Photo's signature bright wet reflections!)
+  for (let i = 0; i < 18; i++) {
+    const x = half * 0.52 + rng() * (half * 0.44);
     const y = rng() * size;
-    const rad = 14 + rng() * 44;
+    const rx = 24 + rng() * 58;
+    const ry = 36 + rng() * 115;
 
-    const charG = aCtx.createRadialGradient(x, y, 2, x, y, rad);
-    charG.addColorStop(0, 'rgba(26, 10, 7, 0.72)');
-    charG.addColorStop(0.55, 'rgba(54, 21, 14, 0.42)');
-    charG.addColorStop(1, 'rgba(54, 21, 14, 0)');
-    aCtx.fillStyle = charG;
+    // Rich dark-amber sticky caramel glaze tint over skin
+    const gg = aCtx.createRadialGradient(x, y, 4, x, y, ry);
+    gg.addColorStop(0, 'rgba(135, 58, 10, 0.72)');
+    gg.addColorStop(0.65, 'rgba(84, 32, 6, 0.48)');
+    gg.addColorStop(1, 'rgba(84, 32, 6, 0)');
+    aCtx.save();
+    aCtx.translate(x, y);
+    aCtx.scale(rx / ry, 1);
+    aCtx.fillStyle = gg;
     aCtx.beginPath();
-    aCtx.arc(x, y, rad, 0, Math.PI * 2);
+    aCtx.arc(0, 0, ry, 0, Math.PI * 2);
     aCtx.fill();
+    aCtx.restore();
 
-    // Charred blister slightly puffing up in height & smoother satin roughness
-    const hbG = hCtx.createRadialGradient(x, y, 2, x, y, rad * 0.85);
-    hbG.addColorStop(0, 'rgba(218, 218, 218, 0.45)');
-    hbG.addColorStop(1, 'rgba(128, 128, 128, 0)');
-    hCtx.fillStyle = hbG;
-    hCtx.beginPath();
-    hCtx.arc(x, y, rad * 0.85, 0, Math.PI * 2);
-    hCtx.fill();
-
-    const rbG = rCtx.createRadialGradient(x, y, 2, x, y, rad * 0.85);
-    rbG.addColorStop(0, 'rgba(135, 135, 135, 0.65)');
-    rbG.addColorStop(1, 'rgba(223, 223, 223, 0)');
-    rCtx.fillStyle = rbG;
-    rCtx.beginPath();
-    rCtx.arc(x, y, rad * 0.85, 0, Math.PI * 2);
-    rCtx.fill();
-  }
-
-  // 7. Dry woody cut root-stem ends (left & right UV borders)
-  for (const edgeX of [0, size]) {
-    const endGrad = aCtx.createLinearGradient(
-      edgeX === 0 ? 0 : size,
-      0,
-      edgeX === 0 ? 64 : size - 64,
-      0,
-    );
-    endGrad.addColorStop(0, 'rgba(98, 70, 50, 0.92)');
-    endGrad.addColorStop(0.5, 'rgba(64, 34, 24, 0.55)');
-    endGrad.addColorStop(1, 'rgba(64, 34, 24, 0)');
-    aCtx.fillStyle = endGrad;
-    aCtx.fillRect(edgeX === 0 ? 0 : size - 64, 0, 64, size);
-  }
-
-  // 8. Authentic Oven-Split Burst Seam revealing Moist Fibrous Golden-Orange Honey Flesh!
-  // On our axial-U / wrap-V mapping: upper-front shoulder (ux ≈ 0.04, uy ≈ 0.62, uz ≈ 0.45) -> u ≈ 0.52, v ≈ 0.15
-  const splitCx = size * 0.52;
-  const splitCy = size * 0.15;
-  aCtx.save();
-  // Dark curled-back roasted skin lip around the burst fissure
-  aCtx.beginPath();
-  aCtx.moveTo(splitCx - 135, splitCy + 6);
-  aCtx.bezierCurveTo(splitCx - 65, splitCy - 56, splitCx + 55, splitCy - 52, splitCx + 142, splitCy - 4);
-  aCtx.bezierCurveTo(splitCx + 62, splitCy + 54, splitCx - 58, splitCy + 48, splitCx - 135, splitCy + 6);
-  aCtx.closePath();
-
-  aCtx.strokeStyle = '#2B100A';
-  aCtx.lineWidth = 14;
-  aCtx.stroke();
-
-  // Golden-amber fibrous roasted sweet-potato meat inside the burst fissure
-  const fleshGrad = aCtx.createRadialGradient(splitCx, splitCy, 12, splitCx, splitCy, 145);
-  fleshGrad.addColorStop(0, '#F4AE32');
-  fleshGrad.addColorStop(0.55, '#DF7D1A');
-  fleshGrad.addColorStop(0.88, '#AE4B0D');
-  fleshGrad.addColorStop(1, '#4A1B0A');
-  aCtx.fillStyle = fleshGrad;
-  aCtx.fill();
-
-  // Real longitudinal plant fibers inside the exposed baked flesh!
-  aCtx.clip();
-  for (let i = 0; i < 180; i++) {
-    const fy = splitCy - 55 + rng() * 110;
-    const fx0 = splitCx - 140 + rng() * 180;
-    const flen = 30 + rng() * 90;
-    aCtx.strokeStyle =
-      rng() > 0.45 ? 'rgba(255, 224, 130, 0.35)' : 'rgba(165, 72, 12, 0.35)';
-    aCtx.lineWidth = 1 + rng() * 1.8;
-    aCtx.beginPath();
-    aCtx.moveTo(fx0, fy);
-    aCtx.lineTo(fx0 + flen, fy + (rng() - 0.5) * 6);
-    aCtx.stroke();
-  }
-  aCtx.restore();
-
-  // Matching recessed fibrous height & moist glistening roughness inside the split seam
-  hCtx.save();
-  hCtx.beginPath();
-  hCtx.ellipse(splitCx, splitCy, 132, 42, -0.04, 0, Math.PI * 2);
-  hCtx.strokeStyle = '#EFEFEF';
-  hCtx.lineWidth = 12;
-  hCtx.stroke();
-  hCtx.fillStyle = '#4A4A4A';
-  hCtx.fill();
-  hCtx.restore();
-
-  rCtx.save();
-  rCtx.beginPath();
-  rCtx.ellipse(splitCx, splitCy, 132, 42, -0.04, 0, Math.PI * 2);
-  rCtx.fillStyle = '#4A4A4A'; // wet moist flesh roughness ~0.29!
-  rCtx.fill();
-  rCtx.restore();
-
-  // 9. Thick Glistening Caramelized Honey-Oil Ooze (烤红薯流油焦糖蜜！)
-  // Glossy dark amber-gold syrup pools & slow viscous drips with roughness = 0.06 (#101010)!
-  const syrupSpots = [
-    { x: splitCx - 45, y: splitCy + 32, r: 34, dripLen: 85 },
-    { x: splitCx + 38, y: splitCy + 28, r: 28, dripLen: 72 },
-    { x: splitCx + 108, y: splitCy + 6, r: 22, dripLen: 52 },
-    { x: size * 0.31, y: size * 0.22, r: 24, dripLen: 64 },
-    { x: size * 0.68, y: size * 0.19, r: 26, dripLen: 58 },
-    { x: size * 0.44, y: size * 0.34, r: 20, dripLen: 46 },
-    { x: size * 0.58, y: size * 0.08, r: 19, dripLen: 38 },
-  ];
-
-  for (const s of syrupSpots) {
-    // Rich translucent burnt-amber caramel oil pool
-    const sg = aCtx.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.r);
-    sg.addColorStop(0, 'rgba(198, 102, 16, 0.88)');
-    sg.addColorStop(0.6, 'rgba(122, 48, 8, 0.78)');
-    sg.addColorStop(1, 'rgba(72, 22, 6, 0)');
-    aCtx.fillStyle = sg;
-    aCtx.beginPath();
-    aCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-    aCtx.fill();
-
-    // Slow caramelized drip streak running downward (along +V/circumference)
-    const dripG = aCtx.createLinearGradient(s.x, s.y, s.x, s.y + s.dripLen);
-    dripG.addColorStop(0, 'rgba(165, 76, 12, 0.82)');
-    dripG.addColorStop(0.75, 'rgba(110, 42, 6, 0.65)');
-    dripG.addColorStop(1, 'rgba(80, 26, 5, 0)');
-    aCtx.strokeStyle = dripG;
-    aCtx.lineWidth = 6 + rng() * 6;
-    aCtx.lineCap = 'round';
-    aCtx.beginPath();
-    aCtx.moveTo(s.x, s.y);
-    aCtx.quadraticCurveTo(s.x + (rng() - 0.5) * 14, s.y + s.dripLen * 0.5, s.x + (rng() - 0.5) * 10, s.y + s.dripLen);
-    aCtx.stroke();
-
-    // Mirror-wet syrup roughness (#121212 -> roughness ~0.07) vs surrounding #DFDFDF dry papery skin!
-    const rg = rCtx.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.r * 1.1);
-    rg.addColorStop(0, 'rgba(14, 14, 14, 0.96)');
-    rg.addColorStop(0.7, 'rgba(32, 32, 32, 0.85)');
-    rg.addColorStop(1, 'rgba(223, 223, 223, 0)');
+    // ULTRA-GLOSSY WET ROUGHNESS (#0A0A0A -> roughness ~0.04!) so window light shines brightly off the syrup!
+    const rg = rCtx.createRadialGradient(x, y, 4, x, y, ry);
+    rg.addColorStop(0, 'rgba(10, 10, 10, 0.98)');
+    rg.addColorStop(0.75, 'rgba(22, 22, 22, 0.9)');
+    rg.addColorStop(1, 'rgba(224, 224, 224, 0)');
+    rCtx.save();
+    rCtx.translate(x, y);
+    rCtx.scale(rx / ry, 1);
     rCtx.fillStyle = rg;
     rCtx.beginPath();
-    rCtx.arc(s.x, s.y, s.r * 1.1, 0, Math.PI * 2);
+    rCtx.arc(0, 0, ry, 0, Math.PI * 2);
     rCtx.fill();
+    rCtx.restore();
 
-    rCtx.strokeStyle = 'rgba(18, 18, 18, 0.9)';
-    rCtx.lineWidth = 9;
+    // Vertical caramel drip rivulet running straight down the potato flank
+    const dripLen = 110 + rng() * 190;
+    aCtx.strokeStyle = 'rgba(116, 44, 6, 0.76)';
+    aCtx.lineWidth = 4 + rng() * 6;
+    aCtx.lineCap = 'round';
+    aCtx.beginPath();
+    aCtx.moveTo(x, y);
+    aCtx.lineTo(x - 10 + rng() * 20, Math.min(size - 4, y + dripLen));
+    aCtx.stroke();
+
+    rCtx.strokeStyle = 'rgba(12, 12, 12, 0.95)';
+    rCtx.lineWidth = 8 + rng() * 6;
     rCtx.lineCap = 'round';
     rCtx.beginPath();
-    rCtx.moveTo(s.x, s.y);
-    rCtx.lineTo(s.x, s.y + s.dripLen * 0.88);
+    rCtx.moveTo(x, y);
+    rCtx.lineTo(x - 10 + rng() * 20, Math.min(size - 4, y + dripLen));
     rCtx.stroke();
-
-    // Slight glossy raised bead height for the thick syrup drop
-    const hg = hCtx.createRadialGradient(s.x, s.y, 1, s.x, s.y, s.r * 0.85);
-    hg.addColorStop(0, 'rgba(235, 235, 235, 0.55)');
-    hg.addColorStop(1, 'rgba(128, 128, 128, 0)');
-    hCtx.fillStyle = hg;
-    hCtx.beginPath();
-    hCtx.arc(s.x, s.y, s.r * 0.85, 0, Math.PI * 2);
-    hCtx.fill();
   }
 
-  // 10. Fine micro-grain pass so close-up zooms look tactile & photographic
-  for (let i = 0; i < 6500; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const v = rng() > 0.5 ? 168 : 88;
-    hCtx.fillStyle = `rgba(${v},${v},${v},0.16)`;
-    hCtx.fillRect(x, y, 2, 2);
+  // =========================================================================
+  // RIGHT HALF (512..1024): CRAGGY GLISTENING GOLDEN-AMBER BROKEN SWEET POTATO FLESH!
+  // =========================================================================
+  const fCx = half + half * 0.5;
+  const fCy = size * 0.5;
+
+  // Radial baked-flesh gradient: outer golden-yellow ring -> deep glowing honey-orange marmalade center!
+  const fleshBase = aCtx.createRadialGradient(fCx, fCy, 35, fCx, fCy, half * 0.54);
+  fleshBase.addColorStop(0.0, '#D46E0B'); // Deep honey-soaked translucent amber center
+  fleshBase.addColorStop(0.42, '#EE9B1C'); // Lush rich roasted golden-orange meat
+  fleshBase.addColorStop(0.76, '#F7C63E'); // Bright creamy-golden outer flesh ring (exact match to photo!)
+  fleshBase.addColorStop(0.94, '#D9861A'); // Slightly caramelized edge right inside the thin skin
+  fleshBase.addColorStop(1.0, '#5A220D'); // Thin skin rim line
+  aCtx.fillStyle = fleshBase;
+  aCtx.fillRect(half, 0, half, size);
+
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(half, 0, half, size);
+  // Moist glistening honey-flesh base roughness (~0.24)
+  rCtx.fillStyle = '#3C3C3C';
+  rCtx.fillRect(half, 0, half, size);
+
+  // Torn chunky yam meat facets & deep amber crevices (creates the 1:1 rough hand-broken texture!)
+  for (let i = 0; i < 420; i++) {
+    const x = half + 12 + rng() * (half - 24);
+    const y = 12 + rng() * (size - 24);
+    const rx = 10 + rng() * 44;
+    const ry = 8 + rng() * 36;
+    const angle = rng() * Math.PI;
+    const pick = rng();
+
+    aCtx.save();
+    aCtx.translate(x, y);
+    aCtx.rotate(angle);
+    const g = aCtx.createRadialGradient(0, 0, 1, 0, 0, rx);
+    if (pick < 0.36) {
+      // Deep translucent caramelized honey crevice
+      g.addColorStop(0, 'rgba(176, 78, 6, 0.55)');
+      g.addColorStop(1, 'rgba(176, 78, 6, 0)');
+    } else if (pick < 0.72) {
+      // Bright luminous moist yellow-gold flesh chunk
+      g.addColorStop(0, 'rgba(255, 224, 96, 0.45)');
+      g.addColorStop(1, 'rgba(255, 224, 96, 0)');
+    } else {
+      // Rich roasted amber-orange fiber lump
+      g.addColorStop(0, 'rgba(232, 134, 18, 0.46)');
+      g.addColorStop(1, 'rgba(232, 134, 18, 0)');
+    }
+    aCtx.scale(1, ry / rx);
+    aCtx.fillStyle = g;
+    aCtx.beginPath();
+    aCtx.arc(0, 0, rx, 0, Math.PI * 2);
+    aCtx.fill();
+    aCtx.restore();
+
+    // Matching bold torn-chunk height variation so Sobel normalMap makes every chunk catch specular light!
+    hCtx.save();
+    hCtx.translate(x, y);
+    hCtx.rotate(angle);
+    const hg = hCtx.createRadialGradient(0, 0, 1, 0, 0, rx * 0.9);
+    if (pick < 0.38) {
+      hg.addColorStop(0, 'rgba(28, 28, 28, 0.62)'); // Deep torn valley
+    } else {
+      hg.addColorStop(0, 'rgba(235, 235, 235, 0.56)'); // Protruding soft yam chunk
+    }
+    hg.addColorStop(1, 'rgba(128, 128, 128, 0)');
+    hCtx.scale(1, ry / rx);
+    hCtx.fillStyle = hg;
+    hCtx.beginPath();
+    hCtx.arc(0, 0, rx * 0.9, 0, Math.PI * 2);
+    hCtx.fill();
+    hCtx.restore();
+  }
+
+  // Fine fibrous baked yam strands & moist wet honey sheen pockets
+  for (let i = 0; i < 650; i++) {
+    const x = half + 10 + rng() * (half - 20);
+    const y = 10 + rng() * (size - 20);
+    const len = 14 + rng() * 52;
+    const ang = (rng() - 0.5) * 1.4;
+    aCtx.strokeStyle =
+      rng() > 0.45 ? 'rgba(255, 234, 138, 0.28)' : 'rgba(172, 72, 8, 0.28)';
+    aCtx.lineWidth = 0.8 + rng() * 1.8;
+    aCtx.beginPath();
+    aCtx.moveTo(x, y);
+    aCtx.lineTo(Math.min(size - 2, Math.max(half + 2, x + Math.cos(ang) * len)), y + Math.sin(ang) * len);
+    aCtx.stroke();
+
+    hCtx.strokeStyle = rng() > 0.5 ? 'rgba(210,210,210,0.34)' : 'rgba(55,55,55,0.34)';
+    hCtx.lineWidth = 1.4;
+    hCtx.beginPath();
+    hCtx.moveTo(x, y);
+    hCtx.lineTo(Math.min(size - 2, Math.max(half + 2, x + Math.cos(ang) * len)), y + Math.sin(ang) * len);
+    hCtx.stroke();
+  }
+
+  // Ultra-wet glossy honey syrup pools glistening across the broken flesh!
+  for (let i = 0; i < 85; i++) {
+    const x = half + 24 + rng() * (half - 48);
+    const y = 24 + rng() * (size - 48);
+    const rad = 14 + rng() * 42;
+    const rg = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+    rg.addColorStop(0, 'rgba(12, 12, 12, 0.88)');
+    rg.addColorStop(1, 'rgba(60, 60, 60, 0)');
+    rCtx.fillStyle = rg;
+    rCtx.beginPath();
+    rCtx.arc(x, y, rad, 0, Math.PI * 2);
+    rCtx.fill();
   }
 
   const map = new THREE.CanvasTexture(albedoCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.ClampToEdgeWrapping;
-  map.wrapT = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
   map.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, 3.6);
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 4.0);
   normalMap.anisotropy = 8;
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
-  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
   roughnessMap.anisotropy = 8;
 
   return { map, normalMap, roughnessMap };
 }
 
-/**
- * 1:1 Peeled Moist Baked Honey Sweet Potato Core (used inside Crispy Caramel Shell).
- * Rich fibrous golden-orange roasted yam meat with caramelized dark-honey pockets!
- */
 function buildRealPeeledHoneyFleshTextures(): PhotorealTextureSet {
   const size = 1024;
   const rng = mulberry32(884211);
@@ -831,10 +898,9 @@ function buildRealPeeledHoneyFleshTextures(): PhotorealTextureSet {
 
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#565656'; // Damp juicy baked yam roughness (~0.34)
+  rCtx.fillStyle = '#565656';
   rCtx.fillRect(0, 0, size, size);
 
-  // Honey-soaked deeper translucent amber patches (authentic steamed/baked honey yam!)
   for (let i = 0; i < 240; i++) {
     const x = rng() * size;
     const y = rng() * size;
@@ -853,7 +919,6 @@ function buildRealPeeledHoneyFleshTextures(): PhotorealTextureSet {
     aCtx.fill();
   }
 
-  // Authentic longitudinal sweet-potato flesh fibers
   for (let i = 0; i < 950; i++) {
     const x0 = rng() * size * 0.85;
     const y = rng() * size;
@@ -876,7 +941,6 @@ function buildRealPeeledHoneyFleshTextures(): PhotorealTextureSet {
     hCtx.stroke();
   }
 
-  // Moist glistening honey-syrup wet sheen variation
   for (let i = 0; i < 90; i++) {
     const x = rng() * size;
     const y = rng() * size;
@@ -925,7 +989,6 @@ function buildPurpleYamCreamTextures(): PhotorealTextureSet {
   rCtx.fillStyle = '#9C9C9C';
   rCtx.fillRect(0, 0, size, size);
 
-  // Fine artisanal pastry-bag piping striations + fine mashed purple-yam grain
   for (let y = 0; y < size; y += 3) {
     const shade = 120 + Math.sin(y * 0.35) * 20;
     hCtx.strokeStyle = `rgba(${shade},${shade},${shade},0.42)`;
@@ -972,10 +1035,9 @@ function buildPeachJellyTextures(): PhotorealTextureSet {
 
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#1E1E1E'; // Glassy wet konjac jelly sheen
+  rCtx.fillStyle = '#1E1E1E';
   rCtx.fillRect(0, 0, size, size);
 
-  // Subtle natural condensation micro-beads on chilled jelly skin
   for (let i = 0; i < 85; i++) {
     const x = rng() * size;
     const y = rng() * size;

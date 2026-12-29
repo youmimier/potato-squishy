@@ -267,6 +267,178 @@ export interface SurpriseBurstRequest {
   intensity: number;
 }
 
+/**
+ * Generates a delicate feathered curling vapor wisp texture (matches real steaming hot sweet potato!).
+ */
+function createWispySteamTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Soft layered feathered S-curve vapor tendrils
+  const wisps = [
+    { x0: 128, y0: 240, cx1: 88, cy1: 170, cx2: 168, cy2: 100, x1: 120, y1: 18, w: 38, a: 0.24 },
+    { x0: 138, y0: 235, cx1: 170, cy1: 165, cx2: 96, cy2: 95, x1: 142, y1: 26, w: 28, a: 0.2 },
+    { x0: 118, y0: 225, cx1: 96, cy1: 150, cx2: 148, cy2: 88, x1: 112, y1: 36, w: 20, a: 0.22 },
+  ];
+
+  ctx.filter = 'blur(14px)';
+  for (const w of wisps) {
+    const grad = ctx.createLinearGradient(0, 245, 0, 14);
+    grad.addColorStop(0.0, 'rgba(255, 247, 236, 0)');
+    grad.addColorStop(0.24, `rgba(255, 247, 236, ${w.a})`);
+    grad.addColorStop(0.62, `rgba(250, 242, 232, ${w.a * 0.72})`);
+    grad.addColorStop(1.0, 'rgba(250, 242, 232, 0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = w.w;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(w.x0, w.y0);
+    ctx.bezierCurveTo(w.cx1, w.cy1, w.cx2, w.cy2, w.x1, w.y1);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Delicate translucent curling hot steam wisps rising gently out of the broken V-cleft,
+ * intensifying smoothly when the player squishes the warm sweet potato!
+ */
+export const WispyHotSteam: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
+  const texture = useMemo(() => createWispySteamTexture(), []);
+  const spriteRefs = useRef<Array<THREE.Sprite | null>>([]);
+  const matRefs = useRef<Array<THREE.SpriteMaterial | null>>([]);
+
+  const plumes = useMemo(
+    () =>
+      Array.from({ length: 6 }, (_, i) => ({
+        phase: i / 6,
+        offsetX: (i - 2.5) * 0.08,
+        offsetZ: ((i % 3) - 1) * 0.07,
+        speed: 0.21 + (i % 3) * 0.045,
+        drift: (i % 2 === 0 ? 1 : -1) * (0.07 + (i % 3) * 0.03),
+      })),
+    [],
+  );
+
+  React.useEffect(() => {
+    return () => texture.dispose();
+  }, [texture]);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const squeezeBoost = 1 + deformer.currentCompression * 0.75;
+
+    for (let i = 0; i < plumes.length; i++) {
+      const sp = spriteRefs.current[i];
+      const mat = matRefs.current[i];
+      if (!sp || !mat) continue;
+
+      const p = plumes[i];
+      const cycle = (t * p.speed + p.phase) % 1;
+      const y = 0.56 + cycle * 1.18;
+      const sway = Math.sin(cycle * Math.PI * 2 + i * 1.4) * p.drift;
+
+      sp.position.set(p.offsetX + sway, y, p.offsetZ + Math.cos(cycle * 4 + i) * 0.05);
+      const scaleW = (0.48 + cycle * 0.72) * squeezeBoost;
+      const scaleH = (0.72 + cycle * 0.95) * squeezeBoost;
+      sp.scale.set(scaleW, scaleH, 1);
+
+      // Gentle fade in & feather out
+      const alpha = Math.sin(cycle * Math.PI) * 0.34 * Math.min(1.45, squeezeBoost);
+      mat.opacity = alpha;
+    }
+  });
+
+  return (
+    <group>
+      {plumes.map((_, i) => (
+        <sprite
+          key={i}
+          ref={(el) => {
+            spriteRefs.current[i] = el;
+          }}
+          position={[0, 0.7, 0]}
+        >
+          <spriteMaterial
+            ref={(el) => {
+              matRefs.current[i] = el;
+            }}
+            map={texture}
+            transparent
+            depthWrite={false}
+            opacity={0.22}
+          />
+        </sprite>
+      ))}
+    </group>
+  );
+};
+
+/**
+ * Glistening translucent amber caramel-honey teardrop hanging right from the bottom V-cleft
+ * plus two realistic wet syrup droplets pooled on the dark rustic wooden surface below!
+ */
+export const DrippingCleftHoney: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
+  const dropRef = useRef<THREE.Mesh>(null);
+  const hingeIdx = useMemo(() => deformer.findNearestVertex(new THREE.Vector3(0, 0.24, 0.28)), [deformer]);
+  const livePos = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame((state) => {
+    if (!dropRef.current) return;
+    deformer.getLiveVertexPosition(hingeIdx, livePos);
+    const pulse = 1 + Math.sin(state.clock.elapsedTime * 1.6) * 0.06 + deformer.currentCompression * 0.32;
+    dropRef.current.position.set(livePos.x * 0.6, Math.max(0.08, livePos.y - 0.08), livePos.z + 0.06);
+    dropRef.current.scale.set(0.036, 0.088 * pulse, 0.036);
+  });
+
+  return (
+    <group>
+      {/* Hanging viscous golden-amber caramel drop right at the V-break bottom */}
+      <mesh ref={dropRef} position={[0, 0.16, 0.32]} castShadow>
+        <sphereGeometry args={[1, 16, 14]} />
+        <meshPhysicalMaterial
+          color="#C96A0C"
+          roughness={0.03}
+          clearcoat={1}
+          clearcoatRoughness={0.02}
+          transmission={0.55}
+          thickness={0.4}
+          ior={1.48}
+        />
+      </mesh>
+
+      {/* Two tiny glossy golden syrup puddles pooled on the rustic wood directly beneath */}
+      <mesh position={[-0.44, 0.004, 0.56]} rotation={[-Math.PI / 2, 0, 0]} scale={[1.15, 0.78, 1]}>
+        <circleGeometry args={[0.075, 24]} />
+        <meshPhysicalMaterial
+          color="#B55B0A"
+          roughness={0.04}
+          clearcoat={1}
+          transparent
+          opacity={0.86}
+        />
+      </mesh>
+      <mesh position={[0.02, 0.004, 0.44]} rotation={[-Math.PI / 2, 0, 0]} scale={[1.35, 0.92, 1]}>
+        <circleGeometry args={[0.11, 28]} />
+        <meshPhysicalMaterial
+          color="#A64E08"
+          roughness={0.04}
+          clearcoat={1}
+          transparent
+          opacity={0.82}
+        />
+      </mesh>
+    </group>
+  );
+};
+
 interface LiveParticle {
   kind: SurpriseBurstRequest['kind'];
   pos: THREE.Vector3;

@@ -13,32 +13,32 @@ import { TOY_MAP } from '../../data/toys';
  * for authentic editorial food photography (zero flat plastic/cartoon surfaces).
  */
 function createTableAndStonewareTextures() {
-  // 1. Warm Natural Oak/Walnut Wood Grain (1024x1024)
+  // 1. Warm Dark Roasted-Walnut Rustic Wood Board (1024x1024)
   const wSize = 1024;
   const woodCanvas = document.createElement('canvas');
   woodCanvas.width = wSize;
   woodCanvas.height = wSize;
   const wCtx = woodCanvas.getContext('2d')!;
 
-  wCtx.fillStyle = '#B89B7C';
+  wCtx.fillStyle = '#4E3828';
   wCtx.fillRect(0, 0, wSize, wSize);
 
   for (let y = 0; y < wSize; y += 2) {
     const wave = Math.sin(y * 0.032) * 14 + Math.sin(y * 0.11) * 4;
-    const tone = Math.sin((y + wave) * 0.18) * 12;
-    const r = Math.round(176 + tone);
-    const g = Math.round(146 + tone * 0.85);
-    const b = Math.round(115 + tone * 0.7);
+    const tone = Math.sin((y + wave) * 0.18) * 11;
+    const r = Math.round(78 + tone);
+    const g = Math.round(56 + tone * 0.8);
+    const b = Math.round(40 + tone * 0.65);
     wCtx.fillStyle = `rgb(${r},${g},${b})`;
     wCtx.fillRect(0, y, wSize, 2);
   }
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 480; i++) {
     const y = Math.random() * wSize;
     const x = Math.random() * wSize;
-    const len = 80 + Math.random() * 340;
+    const len = 80 + Math.random() * 360;
     wCtx.strokeStyle =
-      Math.random() > 0.45 ? 'rgba(92, 64, 42, 0.14)' : 'rgba(218, 196, 168, 0.11)';
-    wCtx.lineWidth = 0.8 + Math.random() * 2.2;
+      Math.random() > 0.45 ? 'rgba(28, 18, 12, 0.28)' : 'rgba(128, 94, 66, 0.16)';
+    wCtx.lineWidth = 0.8 + Math.random() * 2.4;
     wCtx.beginPath();
     wCtx.moveTo(x, y);
     wCtx.lineTo(x + len, y + (Math.random() - 0.5) * 4);
@@ -119,7 +119,10 @@ function createTableAndStonewareTextures() {
  * Hand-thrown Japanese dark matte stoneware plate resting on natural oak wood tabletop,
  * with an authentic crinkled unbleached kraft baking-paper liner for roasted sweet potatoes.
  */
-const ArtisanalStonewareStage: React.FC<{ showKraftPaper: boolean }> = ({ showKraftPaper }) => {
+const ArtisanalStonewareStage: React.FC<{
+  showPlate: boolean;
+  showKraftPaper: boolean;
+}> = ({ showPlate, showKraftPaper }) => {
   const { plateGeo, paperGeo, woodMap, ceramicMap, paperMap } = useMemo(() => {
     // Organic slightly-uneven hand-thrown stoneware ceramic plate profile
     const pts = [
@@ -182,19 +185,21 @@ const ArtisanalStonewareStage: React.FC<{ showKraftPaper: boolean }> = ({ showKr
 
   return (
     <group position={[0, -0.002, 0]}>
-      {/* Hand-thrown dark matte charcoal stoneware plate */}
-      <mesh geometry={plateGeo} receiveShadow castShadow>
-        <meshStandardMaterial
-          map={ceramicMap}
-          color="#4A433F"
-          roughness={0.76}
-          metalness={0.04}
-        />
-      </mesh>
+      {/* Hand-thrown dark matte charcoal stoneware plate (used for Crispy, Mont Blanc & Jelly) */}
+      {showPlate && (
+        <mesh geometry={plateGeo} scale={[0.88, 0.88, 0.88]} receiveShadow castShadow>
+          <meshStandardMaterial
+            map={ceramicMap}
+            color="#4A433F"
+            roughness={0.76}
+            metalness={0.04}
+          />
+        </mesh>
+      )}
 
-      {/* Unbleached rustic kraft baking parchment liner (for roasted & crispy sweet potato) */}
+      {/* Unbleached rustic kraft baking parchment liner (for crispy sweet potato) */}
       {showKraftPaper && (
-        <mesh geometry={paperGeo} rotation={[0, 0.14, 0]} receiveShadow>
+        <mesh geometry={paperGeo} scale={[0.86, 0.86, 0.86]} rotation={[0, 0.14, 0]} receiveShadow>
           <meshStandardMaterial
             map={paperMap}
             roughness={0.92}
@@ -204,10 +209,14 @@ const ArtisanalStonewareStage: React.FC<{ showKraftPaper: boolean }> = ({ showKr
         </mesh>
       )}
 
-      {/* Natural warm oak/walnut wooden tabletop */}
-      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.112, 0]}>
+      {/* Natural rustic dark-walnut wooden cutting board / tabletop (matches reference photo directly!) */}
+      <mesh
+        receiveShadow
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, showPlate ? -0.1 : -0.002, 0]}
+      >
         <circleGeometry args={[12, 64]} />
-        <meshStandardMaterial map={woodMap} roughness={0.82} metalness={0.02} />
+        <meshStandardMaterial map={woodMap} roughness={0.78} metalness={0.02} />
       </mesh>
     </group>
   );
@@ -255,78 +264,67 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
   });
 
   const isCoveredByCrust = toyDef.hasCrispyShell && crustPhase !== 'shattered';
-  const showKraftPaper =
-    currentToyId === 'roasted-sweet-potato' || currentToyId === 'crispy-sweet-potato';
+  const showPlate = currentToyId !== 'roasted-sweet-potato';
+  const showKraftPaper = currentToyId === 'crispy-sweet-potato';
 
   return (
     <>
-      {/* Editorial Natural-Window Food Photography Lighting (raking contrast for papery skin & wet honey!) */}
-      <ambientLight intensity={0.34} color="#F7EFE4" />
-      <hemisphereLight args={['#F5F2EB', '#8A735C', 0.45]} />
+      {/* Cozy Hearth & Side-Window Food Photography Lighting (bright crisp highlights on wet caramel glaze!) */}
+      <ambientLight intensity={0.32} color="#F7EBDD" />
+      <hemisphereLight args={['#FFF5E8', '#543824', 0.48]} />
 
-      {/* Main natural side-window raking key light */}
+      {/* Main crisp window key light from upper-left-front (catches wet honey reflection on left flank!) */}
       <directionalLight
-        position={[4.2, 4.8, 3.6]}
-        intensity={2.15}
-        color="#FFF5E6"
+        position={[-3.2, 4.6, 4.0]}
+        intensity={2.25}
+        color="#FFF6EA"
         castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-camera-near={1}
         shadow-camera-far={16}
-        shadow-camera-left={-3.5}
-        shadow-camera-right={3.5}
-        shadow-camera-top={3.5}
-        shadow-camera-bottom={-3.5}
+        shadow-camera-left={-3.2}
+        shadow-camera-right={3.2}
+        shadow-camera-top={3.2}
+        shadow-camera-bottom={-3.2}
         shadow-bias={-0.0003}
       />
 
-      {/* Subtle cool natural daylight window bounce fill from left */}
-      <directionalLight position={[-4.5, 2.4, 2.2]} intensity={0.48} color="#DCE6F2" />
+      {/* Warm hearth firelight glow from right-rear (exact golden warmth from reference photo!) */}
+      <directionalLight position={[4.2, 2.4, -2.2]} intensity={1.45} color="#FFB86B" />
 
-      {/* Crisp culinary rim light to make wet caramelized syrup & peach jelly shimmer realistically */}
-      <directionalLight position={[-0.6, 3.2, -4.4]} intensity={1.05} color="#FFF0D8" />
+      {/* Crisp overhead rim light to illuminate the craggy broken golden flesh */}
+      <directionalLight position={[0.4, 4.4, 1.2]} intensity={0.85} color="#FFEBD0" />
 
-      {/* Realistic Studio Softbox Window Environment (crisp wet specular reflections, zero external HDRI fetch) */}
+      {/* Realistic Studio Softbox Window Environment */}
       <Environment resolution={256} frames={1}>
-        {/* Overhead natural skylight diffuser */}
-        <Lightformer
-          form="rect"
-          intensity={1.65}
-          color="#F8F5EE"
-          position={[0, 6.5, 1.5]}
-          rotation={[Math.PI / 2.2, 0, 0]}
-          scale={[7, 5, 1]}
-        />
-        {/* Main bright photography window right-front */}
         <Lightformer
           form="rect"
           intensity={2.8}
-          color="#FFF8EB"
-          position={[5.5, 3.0, 3.5]}
-          rotation={[0, -Math.PI / 3, 0]}
-          scale={[4.5, 5.5, 1]}
+          color="#FFFBF5"
+          position={[-4.5, 3.2, 3.8]}
+          rotation={[0, Math.PI / 3.5, 0]}
+          scale={[3.8, 5.2, 1]}
         />
-        {/* Subtle cool fill card left */}
         <Lightformer
           form="rect"
-          intensity={0.7}
-          color="#E2EAF4"
-          position={[-5.5, 2.4, 2.5]}
-          rotation={[0, Math.PI / 3, 0]}
-          scale={[4, 4, 1]}
+          intensity={1.6}
+          color="#FFF2DC"
+          position={[0, 6.2, 1.8]}
+          rotation={[Math.PI / 2.2, 0, 0]}
+          scale={[6.5, 4.5, 1]}
         />
-        {/* Warm backlight strip */}
         <Lightformer
-          form="rect"
-          intensity={1.25}
-          color="#FFEED6"
-          position={[0, 2.6, -5.8]}
-          scale={[8, 2.2, 1]}
+          form="circle"
+          intensity={2.2}
+          color="#FFAE52"
+          position={[5.2, 2.0, -3.5]}
+          rotation={[0, -Math.PI / 1.6, 0]}
+          scale={4.5}
         />
       </Environment>
 
       <group ref={stageGroupRef}>
-        <ArtisanalStonewareStage showKraftPaper={showKraftPaper} />
+        <ArtisanalStonewareStage showPlate={showPlate} showKraftPaper={showKraftPaper} />
 
         <SquishyToyMesh
           key={currentToyId}
@@ -364,9 +362,9 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         enablePan={false}
         enableDamping
         dampingFactor={0.075}
-        target={[0, 0.62, 0]}
-        minDistance={2.35}
-        maxDistance={5.8}
+        target={[0, 0.52, 0]}
+        minDistance={2.8}
+        maxDistance={6.8}
         minPolarAngle={0.22}
         maxPolarAngle={Math.PI / 2 - 0.08}
       />
@@ -391,13 +389,13 @@ export const StudioScene: React.FC = () => {
     <div
       className="studio-canvas-wrap"
       style={{
-        background: `radial-gradient(circle at 50% 34%, ${toyDef.palette.studioBgTop} 0%, ${toyDef.palette.studioBgBottom} 100%)`,
+        background: `radial-gradient(circle at 64% 30%, ${toyDef.palette.studioBgTop} 0%, ${toyDef.palette.studioBgBottom} 100%)`,
       }}
     >
       <Canvas
         shadows="percentage"
         dpr={[1, 2]}
-        camera={{ position: [0.32, 1.72, 3.52], fov: 32, near: 0.1, far: 40 }}
+        camera={{ position: [0.12, 1.62, 4.45], fov: 31, near: 0.1, far: 40 }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
