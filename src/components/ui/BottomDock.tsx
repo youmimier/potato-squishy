@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Hand,
   Orbit,
   RotateCcw,
   SlidersHorizontal,
@@ -36,6 +35,7 @@ export const BottomDock: React.FC = () => {
 
   const isCrustBroken =
     currentToyId === 'crispy-sweet-potato' && crustPhase !== 'intact';
+  const isOrbitLock = interactionMode === 'orbit';
 
   return (
     <div className="bottom-dock-wrap">
@@ -65,28 +65,16 @@ export const BottomDock: React.FC = () => {
         })}
       </nav>
 
-      {/* Main Tactile Controls Row */}
+      {/* Calm, Zero-Friction Utility Pill */}
       <div className="control-bar">
-        <div className="mode-segmented" role="group" aria-label="交互模式">
-          <button
-            type="button"
-            className={`seg-btn ${interactionMode === 'squish' ? 'is-active' : ''}`}
-            onClick={() => setInteractionMode('squish')}
-          >
-            <Hand size={15} />
-            <span>捏一捏</span>
-          </button>
-          <button
-            type="button"
-            className={`seg-btn ${interactionMode === 'orbit' ? 'is-active' : ''}`}
-            onClick={() => setInteractionMode('orbit')}
-          >
-            <Orbit size={15} />
-            <span>转一转</span>
-          </button>
-        </div>
-
-        <div className="control-divider" />
+        <button
+          type="button"
+          className={`dock-action-btn ${isCrustBroken ? 'is-highlight' : ''}`}
+          onClick={handleRestore}
+        >
+          <RotateCcw size={15} />
+          <span>{isCrustBroken ? '重新裹壳' : '复原'}</span>
+        </button>
 
         <button
           type="button"
@@ -99,11 +87,12 @@ export const BottomDock: React.FC = () => {
 
         <button
           type="button"
-          className={`dock-action-btn ${isCrustBroken ? 'is-highlight' : ''}`}
-          onClick={handleRestore}
+          className={`dock-action-btn ${isOrbitLock ? 'is-active' : ''}`}
+          onClick={() => setInteractionMode(isOrbitLock ? 'squish' : 'orbit')}
+          title={isOrbitLock ? '点击恢复捏捏模式' : '锁定仅旋转欣赏'}
         >
-          <RotateCcw size={15} />
-          <span>{isCrustBroken ? '重新裹壳' : '复原'}</span>
+          <Orbit size={15} />
+          <span>{isOrbitLock ? '退回捏捏' : '旋转欣赏'}</span>
         </button>
 
         <button

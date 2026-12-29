@@ -150,6 +150,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
     setCrustState('shattered', 0, spawned.length);
     asmrAudio.playCrustShatter();
+    asmrAudio.triggerHaptic([18, 22, 32]);
     onCameraShake(1.0);
     onCoreShatterImpulse();
     recordCrustCrack();
@@ -175,6 +176,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     } else {
       setCrustState('cracking', integrityRef.current, 0);
       asmrAudio.playCrustCrack(Math.min(1, 0.45 + totalDamage * 0.65));
+      asmrAudio.triggerHaptic(14);
       onCameraShake(0.26 + totalDamage * 0.34);
       recordCrustCrack();
     }
@@ -229,6 +231,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     const { children, dust } = splitShardIntoCrumbs(target);
 
     asmrAudio.playShardCrush(target.tier);
+    asmrAudio.triggerHaptic(10);
     onCameraShake(target.tier === 0 ? 0.22 : 0.12);
     recordShardCrush();
 

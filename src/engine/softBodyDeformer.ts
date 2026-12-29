@@ -2,15 +2,11 @@ import * as THREE from 'three';
 import type { ToyPhysicsParams } from '../types/toy';
 
 /**
- * True local 3D soft-body mesh deformer.
- *
- * Instead of uniform scaling, each vertex tracks:
- * - elastic displacement & velocity (damped spring oscillator)
- * - plastic memory-foam imprint (slowly recovers based on viscosity & recovery)
- * - mesh-topology Laplacian coupling (waves and indents flow smoothly across neighbors)
- * - volume-preserving annular bulge around the pressed spot
- * - ceramic-plate floor contact flattening & radial spread
- * - per-vertex strain attribute (written into vertex color modulation or stress array)
+ * True local 3D soft-body mesh deformer with unmistakable per-material feel:
+ * - Slow-rising memory foam (deep lingering thumbprint + velvety recovery)
+ * - Airy whipped cream (low resistance + silky taffy stretching)
+ * - Hyper-bouncy jelly (coupled whole-body harmonic jiggle + fast traveling ripples)
+ * - Strong crevice ambient occlusion & subsurface bulge glow so every dent reads clearly in 3D!
  */
 export class SoftBodyDeformer {
   public readonly geometry: THREE.BufferGeometry;
@@ -25,13 +21,26 @@ export class SoftBodyDeformer {
   private readonly baseColors: Float32Array | null;
   private readonly stress: Float32Array;
 
-  // Compact adjacency list for fast 1-pass Laplacian soft-body wave propagation
+  // Compact adjacency list for fast Laplacian elastic wave propagation
   private readonly adjOffsets: Int32Array;
   private readonly adjNeighbors: Int32Array;
+
+  // Coupled whole-body squash & wobble oscillator (gives plush toy weight & jelly shiver!)
+  private bodySquash = 0;
+  private bodySquashVel = 0;
+  private bodyTiltX = 0;
+  private bodyTiltZ = 0;
+  private bodyTiltVelX = 0;
+  private bodyTiltVelZ = 0;
 
   public readonly floorY: number;
   public readonly center: THREE.Vector3;
   public readonly approxRadius: number;
+
+  /** Live scalar deformation metrics for reactive expressions & surprise particles */
+  public currentCompression = 0;
+  public currentStretch = 0;
+  public currentWobble = 0;
 
   private isSleeping = true;
   private normalSkipCounter = 0;
@@ -64,7 +73,7 @@ export class SoftBodyDeformer {
     const size = new THREE.Vector3();
     box.getSize(size);
     this.approxRadius = Math.max(size.x, size.y, size.z) * 0.5 || 1.0;
-    this.floorY = floorY ?? box.min.y - 0.015;
+    this.floorY = floorY ?? box.min.y - 0.01;
 
     const { offsets, neighbors } = this.buildAdjacency(geometry);
     this.adjOffsets = offsets;
@@ -78,7 +87,6 @@ export class SoftBodyDeformer {
     const sets: Array<Set<number>> = Array.from({ length: this.vertexCount }, () => new Set());
     const index = geometry.getIndex();
 
-    // Also weld coincident seam vertices so UV seams never crack open during deformation!
     const pos = this.restPos;
     const spatialMap = new Map<string, number[]>();
     for (let i = 0; i < this.vertexCount; i++) {
@@ -112,7 +120,7 @@ export class SoftBodyDeformer {
       }
     }
 
-    // Link UV seam duplicates directly so both sides move in unison
+    // Weld UV seam duplicates so both sides move in seamless unison
     for (const group of spatialMap.values()) {
       if (group.length > 1) {
         for (let i = 0; i < group.length; i++) {
@@ -143,7 +151,7 @@ export class SoftBodyDeformer {
   }
 
   /**
-   * Quick tap / poke impulse at an exact local-space hit point.
+   * Quick tap / poke impulse at exact local-space hit point.
    */
   public applyTapImpulse(
     localPoint: THREE.Vector3,
@@ -152,12 +160,12 @@ export class SoftBodyDeformer {
     params: ToyPhysicsParams,
   ): number {
     this.isSleeping = false;
-    const radius = this.approxRadius * (0.42 + params.softness * 0.24);
+    const radius = this.approxRadius * (0.44 + params.softness * 0.24);
     const invTwoSigmaSq = 1 / (2 * radius * radius * 0.34);
-    const bulgeOuter = radius * 1.9;
-    const compliance = (0.55 + params.softness * 0.95) * (1.25 - params.resistance * 0.65);
+    const bulgeOuter = radius * 2.05;
+    const compliance = (0.65 + params.softness * 1.05) * (1.28 - params.resistance * 0.62);
     const impulseMag = strength * compliance;
-    const plasticRatio = params.viscosity * (1 - params.elasticity * 0.65) * 0.26;
+    const plasticRatio = params.viscosity * (1 - params.elasticity * 0.78) * 0.34;
 
     const px = localPoint.x;
     const py = localPoint.y;
@@ -165,6 +173,12 @@ export class SoftBodyDeformer {
     const nx = localNormal.x;
     const ny = localNormal.y;
     const nz = localNormal.z;
+
+    // Coupled whole-body squash & side tilt (makes jelly wobble like real pudding!)
+    const jiggleGain = 0.22 + params.elasticity * 0.95;
+    this.bodySquashVel -= Math.max(0.15, ny) * strength * 2.6 * jiggleGain;
+    this.bodyTiltVelX += (px - this.center.x) * strength * 2.1 * jiggleGain;
+    this.bodyTiltVelZ += (pz - this.center.z) * strength * 2.1 * jiggleGain;
 
     let energy = 0;
 
@@ -184,11 +198,10 @@ export class SoftBodyDeformer {
       const dist = Math.sqrt(distSq);
       const wIndent = Math.exp(-distSq * invTwoSigmaSq);
 
-      // Push inward along surface normal (localized thumb indent)
       const push = impulseMag * wIndent;
-      this.vel[i3] -= nx * push * 4.4;
-      this.vel[i3 + 1] -= ny * push * 4.4;
-      this.vel[i3 + 2] -= nz * push * 4.4;
+      this.vel[i3] -= nx * push * 4.8;
+      this.vel[i3 + 1] -= ny * push * 4.8;
+      this.vel[i3 + 2] -= nz * push * 4.8;
 
       if (plasticRatio > 0.01) {
         this.plastic[i3] -= nx * push * plasticRatio;
@@ -197,22 +210,23 @@ export class SoftBodyDeformer {
       }
 
       // Volume-preserving surrounding bulge ring
-      if (dist > radius * 0.45 && dist < bulgeOuter) {
-        const ringT = (dist - radius * 0.45) / (bulgeOuter - radius * 0.45);
-        const ringW = Math.sin(ringT * Math.PI) * 0.28 * impulseMag;
-        this.vel[i3] += this.restNorm[i3] * ringW * 3.1;
-        this.vel[i3 + 1] += this.restNorm[i3 + 1] * ringW * 3.1;
-        this.vel[i3 + 2] += this.restNorm[i3 + 2] * ringW * 3.1;
+      if (dist > radius * 0.42 && dist < bulgeOuter) {
+        const ringT = (dist - radius * 0.42) / (bulgeOuter - radius * 0.42);
+        const ringW = Math.sin(ringT * Math.PI) * 0.34 * impulseMag;
+        this.vel[i3] += this.restNorm[i3] * ringW * 3.4;
+        this.vel[i3 + 1] += this.restNorm[i3 + 1] * ringW * 3.4;
+        this.vel[i3 + 2] += this.restNorm[i3 + 2] * ringW * 3.4;
       }
 
       energy += push;
     }
 
-    return Math.min(1, energy / 18);
+    this.currentCompression = Math.min(1, this.currentCompression + 0.45);
+    return Math.min(1, energy / 16);
   }
 
   /**
-   * Sustained press, kneading, lateral/vertical stretching, and organic twisting.
+   * Sustained press, kneading, silky stretching, and organic twisting.
    */
   public applyPressAndDrag(
     localPoint: THREE.Vector3,
@@ -225,18 +239,24 @@ export class SoftBodyDeformer {
     this.isSleeping = false;
     const clampedDt = Math.min(dt, 0.05);
 
-    const softnessFactor = 0.45 + params.softness * 0.95;
-    const resistFactor = 1.18 - params.resistance * 0.62;
+    const softnessFactor = 0.52 + params.softness * 1.05;
+    const resistFactor = 1.24 - params.resistance * 0.62;
     const depthScale = softnessFactor * resistFactor;
 
-    // Smooth saturation as finger holds down
-    const holdCurve = 1 - Math.exp(-(holdTime + 0.08) * 3.2);
-    const maxIndent = this.approxRadius * (0.28 + params.softness * 0.24) * resistFactor;
-    const targetIndent = maxIndent * (0.38 + 0.62 * holdCurve);
+    // Smooth finger sink curve
+    const holdCurve = 1 - Math.exp(-(holdTime + 0.09) * 3.4);
+    const maxIndent = this.approxRadius * (0.34 + params.softness * 0.28) * resistFactor;
+    const targetIndent = maxIndent * (0.4 + 0.6 * holdCurve);
 
-    const radius = this.approxRadius * (0.4 + params.softness * 0.22);
-    const bulgeRadius = radius * 2.15;
-    const invTwoSigmaSq = 1 / (2 * radius * radius * 0.34);
+    // Whole-body plush compression under sustained downward finger weight
+    const targetSquash = -Math.max(0, localNormal.y) * (0.1 + params.softness * 0.14) * holdCurve;
+    this.bodySquash += (targetSquash - this.bodySquash) * Math.min(1, clampedDt * 9);
+    this.bodyTiltX += ((localPoint.x - this.center.x) * 0.11 * holdCurve - this.bodyTiltX) * Math.min(1, clampedDt * 7);
+    this.bodyTiltZ += ((localPoint.z - this.center.z) * 0.11 * holdCurve - this.bodyTiltZ) * Math.min(1, clampedDt * 7);
+
+    const radius = this.approxRadius * (0.42 + params.softness * 0.24);
+    const bulgeRadius = radius * 2.25;
+    const invTwoSigmaSq = 1 / (2 * radius * radius * 0.33);
 
     const px = localPoint.x;
     const py = localPoint.y;
@@ -246,16 +266,19 @@ export class SoftBodyDeformer {
     const nz = localNormal.z;
 
     const dragLen = localDragDelta.length();
+    // Low-resistance cream stretches dramatically like silky taffy!
     const stretchFactor =
-      (0.75 + params.softness * 0.9 + params.viscosity * 0.45) * (1.15 - params.friction * 0.35);
+      (0.95 + params.softness * 1.15 + (1 - params.resistance) * 0.55) *
+      (1.22 - params.friction * 0.35);
 
-    // Twist axis around local normal when dragging off-center
     const rx = px - this.center.x;
     const ry = py - this.center.y;
     const rz = pz - this.center.z;
 
-    const pullGain = Math.min(1, clampedDt * (16 + params.softness * 10));
-    const plasticGain = clampedDt * (1.2 + params.viscosity * 4.5) * (1 - params.elasticity * 0.72);
+    const pullGain = Math.min(1, clampedDt * (18 + params.softness * 11));
+    // Strong lingering imprint for memory-foam sweet potato, near-zero for jelly!
+    const plasticGain =
+      clampedDt * (1.8 + params.viscosity * 6.0) * Math.max(0, 1 - params.elasticity * 0.88);
 
     let indentEnergy = 0;
     let stretchEnergy = 0;
@@ -275,72 +298,64 @@ export class SoftBodyDeformer {
 
       const dist = Math.sqrt(distSq);
       const gauss = Math.exp(-distSq * invTwoSigmaSq);
+      const thumbProfile = Math.min(1, gauss * 1.24);
 
-      // Flat-bottomed organic fingertip indentation curve
-      const thumbProfile = Math.min(1, gauss * 1.18);
-
-      // Desired local indent displacement
       const desX = -nx * targetIndent * thumbProfile;
       const desY = -ny * targetIndent * thumbProfile;
       const desZ = -nz * targetIndent * thumbProfile;
 
-      // Blend displacement smoothly toward finger indentation
       if (thumbProfile > 0.02) {
         const blend = pullGain * thumbProfile;
-        this.disp[i3] += (desX - this.disp[i3]) * blend * 0.72;
-        this.disp[i3 + 1] += (desY - this.disp[i3 + 1]) * blend * 0.72;
-        this.disp[i3 + 2] += (desZ - this.disp[i3 + 2]) * blend * 0.72;
+        this.disp[i3] += (desX - this.disp[i3]) * blend * 0.78;
+        this.disp[i3 + 1] += (desY - this.disp[i3 + 1]) * blend * 0.78;
+        this.disp[i3 + 2] += (desZ - this.disp[i3 + 2]) * blend * 0.78;
 
-        // Dampen jitter directly under the pressed finger
-        this.vel[i3] *= 1 - 0.35 * thumbProfile;
-        this.vel[i3 + 1] *= 1 - 0.35 * thumbProfile;
-        this.vel[i3 + 2] *= 1 - 0.35 * thumbProfile;
+        this.vel[i3] *= 1 - 0.38 * thumbProfile;
+        this.vel[i3 + 1] *= 1 - 0.38 * thumbProfile;
+        this.vel[i3 + 2] *= 1 - 0.38 * thumbProfile;
 
-        // Leave soft memory-foam / dough imprint
         if (plasticGain > 0.002) {
-          this.plastic[i3] += (desX * 0.78 - this.plastic[i3]) * plasticGain * thumbProfile;
-          this.plastic[i3 + 1] += (desY * 0.78 - this.plastic[i3 + 1]) * plasticGain * thumbProfile;
-          this.plastic[i3 + 2] += (desZ * 0.78 - this.plastic[i3 + 2]) * plasticGain * thumbProfile;
+          this.plastic[i3] += (desX * 0.88 - this.plastic[i3]) * plasticGain * thumbProfile;
+          this.plastic[i3 + 1] += (desY * 0.88 - this.plastic[i3 + 1]) * plasticGain * thumbProfile;
+          this.plastic[i3 + 2] += (desZ * 0.88 - this.plastic[i3 + 2]) * plasticGain * thumbProfile;
         }
 
         indentEnergy += thumbProfile * clampedDt;
       }
 
-      // Volume-conservation outer bulge ring (squeezes soft mass outward around thumb!)
-      if (dist > radius * 0.38 && dist < bulgeRadius) {
-        const ringT = (dist - radius * 0.38) / (bulgeRadius - radius * 0.38);
+      // Rich volume-conservation outer bulge ring
+      if (dist > radius * 0.36 && dist < bulgeRadius) {
+        const ringT = (dist - radius * 0.36) / (bulgeRadius - radius * 0.36);
         const ringBell = Math.sin(ringT * Math.PI);
-        const bulgeAmt = targetIndent * 0.36 * ringBell * depthScale;
+        const bulgeAmt = targetIndent * 0.42 * ringBell * depthScale;
 
-        // Bulge along rest normal + slightly radially away from press point
         const invDist = dist > 1e-4 ? 1 / dist : 0;
-        const outX = this.restNorm[i3] * 0.75 + dx * invDist * 0.25;
-        const outY = this.restNorm[i3 + 1] * 0.75 + dy * invDist * 0.25;
-        const outZ = this.restNorm[i3 + 2] * 0.75 + dz * invDist * 0.25;
+        const outX = this.restNorm[i3] * 0.72 + dx * invDist * 0.28;
+        const outY = this.restNorm[i3 + 1] * 0.72 + dy * invDist * 0.28;
+        const outZ = this.restNorm[i3 + 2] * 0.72 + dz * invDist * 0.28;
 
-        const bulgeBlend = pullGain * 0.35;
-        this.disp[i3] += (outX * bulgeAmt - this.disp[i3] * 0.2) * bulgeBlend;
-        this.disp[i3 + 1] += (outY * bulgeAmt - this.disp[i3 + 1] * 0.2) * bulgeBlend;
-        this.disp[i3 + 2] += (outZ * bulgeAmt - this.disp[i3 + 2] * 0.2) * bulgeBlend;
+        const bulgeBlend = pullGain * 0.38;
+        this.disp[i3] += (outX * bulgeAmt - this.disp[i3] * 0.18) * bulgeBlend;
+        this.disp[i3 + 1] += (outY * bulgeAmt - this.disp[i3 + 1] * 0.18) * bulgeBlend;
+        this.disp[i3 + 2] += (outZ * bulgeAmt - this.disp[i3 + 2] * 0.18) * bulgeBlend;
       }
 
-      // Directional drag stretching + subtle organic twist
-      if (dragLen > 0.0005) {
-        const stretchW = Math.exp(-distSq / (2 * radius * radius * 0.65));
+      // Directional drag stretching + subtle twist
+      if (dragLen > 0.0004) {
+        const stretchW = Math.exp(-distSq / (2 * radius * radius * 0.72));
         const sx = localDragDelta.x * stretchFactor * stretchW;
         const sy = localDragDelta.y * stretchFactor * stretchW;
         const sz = localDragDelta.z * stretchFactor * stretchW;
 
-        this.disp[i3] += sx * 0.85;
-        this.disp[i3 + 1] += sy * 0.85;
-        this.disp[i3 + 2] += sz * 0.85;
+        this.disp[i3] += sx * 0.92;
+        this.disp[i3 + 1] += sy * 0.92;
+        this.disp[i3 + 2] += sz * 0.92;
 
-        this.vel[i3] += sx * 5.2;
-        this.vel[i3 + 1] += sy * 5.2;
-        this.vel[i3 + 2] += sz * 5.2;
+        this.vel[i3] += sx * 5.8;
+        this.vel[i3 + 1] += sy * 5.8;
+        this.vel[i3 + 2] += sz * 5.8;
 
-        // Subtle asymmetric twist from off-center drag cross product
-        const twistScale = 0.06 * stretchW * (0.4 + params.softness * 0.6);
+        const twistScale = 0.075 * stretchW * (0.4 + params.softness * 0.6);
         const tx = ry * localDragDelta.z - rz * localDragDelta.y;
         const ty = rz * localDragDelta.x - rx * localDragDelta.z;
         const tz = rx * localDragDelta.y - ry * localDragDelta.x;
@@ -352,41 +367,48 @@ export class SoftBodyDeformer {
       }
     }
 
+    this.currentCompression = Math.min(1, holdCurve * (0.55 + params.softness * 0.45));
+    this.currentStretch = Math.min(1, this.currentStretch * 0.8 + stretchEnergy * 0.07);
+
     return {
-      indentEnergy: Math.min(1, indentEnergy * 0.14),
-      stretchEnergy: Math.min(1, stretchEnergy * 0.045),
+      indentEnergy: Math.min(1, indentEnergy * 0.16),
+      stretchEnergy: Math.min(1, stretchEnergy * 0.05),
     };
   }
 
-  /**
-   * Whole-body squash-and-stretch impulse (used on release jiggle, entrance bounce, or crust shatter).
-   */
   public applyGlobalWobble(direction: THREE.Vector3, amplitude: number): void {
     this.isSleeping = false;
     const dir = direction.clone().normalize();
+    this.bodySquashVel += dir.y * amplitude * 1.1;
+    this.bodyTiltVelX += dir.x * amplitude * 0.9;
+    this.bodyTiltVelZ += dir.z * amplitude * 0.9;
+
     for (let i = 0; i < this.vertexCount; i++) {
       const i3 = i * 3;
       const rx = this.restPos[i3] - this.center.x;
       const ry = this.restPos[i3 + 1] - this.center.y;
       const rz = this.restPos[i3 + 2] - this.center.z;
 
-      // Height-weighted shear wobble (bottom stays grounded on ceramic dish!)
       const heightFactor = Math.max(0, (this.restPos[i3 + 1] - this.floorY) / (this.approxRadius * 1.6));
       const dot = rx * dir.x + ry * dir.y + rz * dir.z;
 
-      this.vel[i3] += (dir.x * heightFactor * 1.2 - rx * 0.35 * dot) * amplitude;
-      this.vel[i3 + 1] += (dir.y * heightFactor * 1.2 - ry * 0.35 * dot) * amplitude;
-      this.vel[i3 + 2] += (dir.z * heightFactor * 1.2 - rz * 0.35 * dot) * amplitude;
+      this.vel[i3] += (dir.x * heightFactor * 1.25 - rx * 0.35 * dot) * amplitude;
+      this.vel[i3 + 1] += (dir.y * heightFactor * 1.25 - ry * 0.35 * dot) * amplitude;
+      this.vel[i3 + 2] += (dir.z * heightFactor * 1.25 - rz * 0.35 * dot) * amplitude;
     }
   }
 
-  /**
-   * Release kick: converts stored deformation energy into elastic rebound wobble.
-   */
   public applyReleaseBounce(params: ToyPhysicsParams): number {
     this.isSleeping = false;
     let totalMag = 0;
-    const elasticKick = 0.55 + params.elasticity * 2.4;
+    const elasticKick = 0.5 + params.elasticity * 3.1;
+
+    // Dramatic springy whole-body rebound for Peach Jelly, calm rise for Roasted Sweet Potato!
+    if (params.elasticity > 0.5) {
+      this.bodySquashVel -= this.bodySquash * (6 + params.elasticity * 14);
+      this.bodyTiltVelX -= this.bodyTiltX * (5 + params.elasticity * 10);
+      this.bodyTiltVelZ -= this.bodyTiltZ * (5 + params.elasticity * 10);
+    }
 
     for (let i = 0; i < this.vertexCount; i++) {
       const i3 = i * 3;
@@ -396,55 +418,64 @@ export class SoftBodyDeformer {
       const mag = Math.sqrt(dx * dx + dy * dy + dz * dz);
       totalMag += mag;
 
-      if (params.elasticity > 0.55) {
-        // Jelly & cream spring back with lively overshoot
+      if (params.elasticity > 0.45) {
         this.vel[i3] -= dx * elasticKick;
         this.vel[i3 + 1] -= dy * elasticKick;
         this.vel[i3 + 2] -= dz * elasticKick;
       }
     }
 
-    return Math.min(1, totalMag / (this.vertexCount * 0.08));
+    return Math.min(1, totalMag / (this.vertexCount * 0.075));
   }
 
-  /**
-   * Advance soft-body spring-damper simulation one frame.
-   */
   public step(dt: number, params: ToyPhysicsParams, isPointerHolding: boolean): number {
-    if (this.isSleeping) return 0;
+    if (this.isSleeping) {
+      this.currentCompression *= 0.85;
+      this.currentStretch *= 0.85;
+      this.currentWobble *= 0.85;
+      return 0;
+    }
 
-    // Sub-step for unconditional numerical stability even on 30Hz or high-elasticity jelly
     const totalDt = Math.min(dt, 0.045);
     const subSteps = 2;
     const h = totalDt / subSteps;
 
-    // Spring parameters mapped cleanly from PRD physical parameters
-    // Jelly (high elasticity, high recovery, low viscosity): snappy spring + low damping -> juicy jiggle!
-    // Roasted Sweet Potato (low elasticity, slow recovery, high viscosity): soft spring + heavy damping + slow plastic decay!
-    const stiffness = 18 + params.elasticity * 125 + params.recovery * 48;
-    const damping = 3.2 + (1 - params.elasticity) * 11.5 + params.viscosity * 6.5;
-    const plasticDecayRate = 0.55 + params.recovery * 4.2 + params.elasticity * 2.4;
-    const coupling = 0.14 + params.softness * 0.16;
-    const maxDisp = this.approxRadius * (0.48 + params.softness * 0.24);
+    // Sharp material contrast:
+    // - Jelly (elasticity ~0.98, viscosity ~0.08): high stiffness + ultra-low damping -> 4-5 lively jiggle cycles!
+    // - Roasted Sweet Potato (elasticity ~0.22, recovery ~0.18, viscosity ~0.92): slow velvety memory-foam puff-up!
+    const stiffness = 14 + params.elasticity * 148 + params.recovery * 42;
+    const damping = 1.65 + (1 - params.elasticity) * 12.8 + params.viscosity * 6.2;
+    const plasticDecayRate = 0.28 + Math.pow(params.recovery, 1.35) * 4.8 + params.elasticity * 3.0;
+    const coupling = 0.16 + params.softness * 0.16;
+    const maxDisp = this.approxRadius * (0.56 + params.softness * 0.26);
     const maxDispSq = maxDisp * maxDisp;
+
+    // Whole-body jelly/plush harmonic oscillator
+    const bodyK = 22 + params.elasticity * 120;
+    const bodyDamp = 1.9 + (1 - params.elasticity) * 9.5 + params.viscosity * 4.0;
 
     let totalKinetic = 0;
 
     for (let s = 0; s < subSteps; s++) {
-      // Snapshot disp for smooth Laplacian neighbor coupling
-      this.tempDisp.set(this.disp);
+      if (!isPointerHolding) {
+        this.bodySquashVel += (-bodyK * this.bodySquash - bodyDamp * this.bodySquashVel) * h;
+        this.bodySquash += this.bodySquashVel * h;
+        this.bodyTiltVelX += (-bodyK * 0.78 * this.bodyTiltX - bodyDamp * 0.9 * this.bodyTiltVelX) * h;
+        this.bodyTiltX += this.bodyTiltVelX * h;
+        this.bodyTiltVelZ += (-bodyK * 0.78 * this.bodyTiltZ - bodyDamp * 0.9 * this.bodyTiltVelZ) * h;
+        this.bodyTiltZ += this.bodyTiltVelZ * h;
+      }
 
-      const plasticDecay = Math.exp(-plasticDecayRate * h * (isPointerHolding ? 0.22 : 1.0));
+      this.tempDisp.set(this.disp);
+      const plasticDecay = Math.exp(-plasticDecayRate * h * (isPointerHolding ? 0.16 : 1.0));
 
       for (let i = 0; i < this.vertexCount; i++) {
         const i3 = i * 3;
 
-        // Decay slow-rebound memory-foam imprint
         this.plastic[i3] *= plasticDecay;
         this.plastic[i3 + 1] *= plasticDecay;
         this.plastic[i3 + 2] *= plasticDecay;
 
-        // Average neighbor displacement (elastic surface tension & wave propagation)
         const start = this.adjOffsets[i];
         const end = this.adjOffsets[i + 1];
         const count = end - start;
@@ -472,12 +503,10 @@ export class SoftBodyDeformer {
         const dy = this.disp[i3 + 1];
         const dz = this.disp[i3 + 2];
 
-        // Target rest offset is the lingering plastic memory imprint
         const tx = this.plastic[i3];
         const ty = this.plastic[i3 + 1];
         const tz = this.plastic[i3 + 2];
 
-        // Spring acceleration + Laplacian neighbor pull + viscous damping
         const ax =
           -stiffness * (dx - tx) + (avgX - dx) * stiffness * coupling - damping * this.vel[i3];
         const ay =
@@ -493,21 +522,18 @@ export class SoftBodyDeformer {
         let ny = dy + vy * h;
         let nz = dz + vz * h;
 
-        // Floor contact constraint: flatten gently on ceramic plate & bulge radially outward!
         const worldY = this.restPos[i3 + 1] + ny;
         if (worldY < this.floorY) {
           const penetration = this.floorY - worldY;
           ny = this.floorY - this.restPos[i3 + 1];
           if (vy < 0) vy *= -0.15;
-          // Radial spread against the plate
           const rx = this.restPos[i3] - this.center.x;
           const rz = this.restPos[i3 + 2] - this.center.z;
           const rLen = Math.sqrt(rx * rx + rz * rz) + 1e-4;
-          nx += (rx / rLen) * penetration * 0.45;
-          nz += (rz / rLen) * penetration * 0.45;
+          nx += (rx / rLen) * penetration * 0.52;
+          nz += (rz / rLen) * penetration * 0.52;
         }
 
-        // Soft saturation clamp to avoid mesh inversion
         const magSq = nx * nx + ny * ny + nz * nz;
         if (magSq > maxDispSq) {
           const scale = maxDisp / Math.sqrt(magSq);
@@ -532,72 +558,102 @@ export class SoftBodyDeformer {
       }
     }
 
-    // Write positions + subtle stress-responsive surface shading
+    // Apply local vertex displacement + coupled volume-preserving whole-body squash/tilt!
     const posAttr = this.geometry.attributes.position as THREE.BufferAttribute;
     const posArr = posAttr.array as Float32Array;
     const colorAttr = this.geometry.attributes.color as THREE.BufferAttribute | undefined;
     const colorArr = colorAttr ? (colorAttr.array as Float32Array) : null;
 
+    const squashY = 1 + this.bodySquash;
+    const squashXZ = 1 / Math.sqrt(Math.max(0.65, squashY)); // True volume conservation!
+    const invHeight = 1 / Math.max(0.5, this.approxRadius * 1.6);
+
     for (let i = 0; i < this.vertexCount; i++) {
       const i3 = i * 3;
+      const rx = this.restPos[i3];
+      const ry = this.restPos[i3 + 1];
+      const rz = this.restPos[i3 + 2];
+
+      const hNorm = Math.max(0, (ry - this.floorY) * invHeight);
       const dx = this.disp[i3];
       const dy = this.disp[i3 + 1];
       const dz = this.disp[i3 + 2];
 
-      posArr[i3] = this.restPos[i3] + dx;
-      posArr[i3 + 1] = this.restPos[i3 + 1] + dy;
-      posArr[i3 + 2] = this.restPos[i3 + 2] + dz;
+      // Coupled squash + shear jiggle anchored cleanly at the porcelain dish
+      const sx = (rx - this.center.x) * squashXZ + this.center.x + this.bodyTiltX * hNorm;
+      const sy = this.floorY + (ry - this.floorY) * squashY;
+      const sz = (rz - this.center.z) * squashXZ + this.center.z + this.bodyTiltZ * hNorm;
 
-      // Signed compression along rest normal: pressed inward darkens slightly in crevice, bulged brightens subtly
+      posArr[i3] = sx + dx;
+      posArr[i3 + 1] = Math.max(this.floorY, sy + dy);
+      posArr[i3 + 2] = sz + dz;
+
+      // Rich crevice ambient occlusion inside thumb indent + warm subsurface glow on bulged rim!
       const normalDot =
         dx * this.restNorm[i3] + dy * this.restNorm[i3 + 1] + dz * this.restNorm[i3 + 2];
-      const strain = Math.max(-1, Math.min(1, normalDot / (this.approxRadius * 0.24)));
+      const strain = Math.max(-1, Math.min(1, normalDot / (this.approxRadius * 0.2)));
       this.stress[i] = strain;
 
       if (colorArr && this.baseColors) {
-        // Subtle tactile ambient occlusion inside thumb indent & warm translucent brighten on bulge
-        const shade = 1 + strain * 0.085;
+        const shade = strain < 0 ? 1 + strain * 0.21 : 1 + strain * 0.12;
         colorArr[i3] = Math.min(1, this.baseColors[i3] * shade);
-        colorArr[i3 + 1] = Math.min(1, this.baseColors[i3 + 1] * shade);
-        colorArr[i3 + 2] = Math.min(1, this.baseColors[i3 + 2] * shade);
+        colorArr[i3 + 1] = Math.min(1, this.baseColors[i3 + 1] * (strain < 0 ? shade * 0.96 : shade));
+        colorArr[i3 + 2] = Math.min(1, this.baseColors[i3 + 2] * (strain < 0 ? shade * 0.94 : shade));
       }
     }
 
     posAttr.needsUpdate = true;
     if (colorAttr) colorAttr.needsUpdate = true;
 
-    // Recompute normals smoothly for lifelike specular highlights inside indentations
     this.normalSkipCounter++;
     if (totalKinetic > 1e-5 || this.normalSkipCounter % 2 === 0) {
       this.geometry.computeVertexNormals();
     }
 
-    const avgEnergy = totalKinetic / this.vertexCount;
+    const bodyEnergy =
+      this.bodySquash * this.bodySquash +
+      this.bodySquashVel * this.bodySquashVel * 0.02 +
+      this.bodyTiltX * this.bodyTiltX +
+      this.bodyTiltZ * this.bodyTiltZ +
+      (this.bodyTiltVelX * this.bodyTiltVelX + this.bodyTiltVelZ * this.bodyTiltVelZ) * 0.02;
+
+    const avgEnergy = totalKinetic / this.vertexCount + bodyEnergy * 0.25;
+    this.currentWobble = Math.min(1, Math.sqrt(bodyEnergy) * 3.8);
+    if (!isPointerHolding) {
+      this.currentCompression *= Math.exp(-6.5 * totalDt);
+      this.currentStretch *= Math.exp(-7.5 * totalDt);
+    }
+
     if (!isPointerHolding && avgEnergy < 1e-7) {
       this.snapToRest();
       this.isSleeping = true;
+      this.currentCompression = 0;
+      this.currentStretch = 0;
+      this.currentWobble = 0;
       return 0;
     }
 
-    return Math.min(1, Math.sqrt(avgEnergy) * 5.5);
+    return Math.min(1, Math.sqrt(avgEnergy) * 5.8);
   }
 
   public reset(withPop = true): void {
     this.disp.fill(0);
     this.vel.fill(0);
     this.plastic.fill(0);
+    this.bodySquash = 0;
+    this.bodySquashVel = 0;
+    this.bodyTiltX = 0;
+    this.bodyTiltZ = 0;
+    this.bodyTiltVelX = 0;
+    this.bodyTiltVelZ = 0;
     this.snapToRest();
     if (withPop) {
-      this.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 1.45);
+      this.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 1.6);
     } else {
       this.isSleeping = true;
     }
   }
 
-  /**
-   * Finds the vertex index closest to a rest-space position so surface accents
-   * (like peach jelly leaves or cream pearls) ride along organically with deformation.
-   */
   public findNearestVertex(restPoint: THREE.Vector3): number {
     let bestIdx = 0;
     let bestDistSq = Infinity;
@@ -616,6 +672,22 @@ export class SoftBodyDeformer {
       }
     }
     return bestIdx;
+  }
+
+  /**
+   * Returns live world-ready position of a deformed vertex (including coupled squash/tilt!)
+   * so eyes, cheeks, butter pat, leaves, and sugar pearls stay 100% glued to the toy surface.
+   */
+  public getLiveVertexPosition(vertexIndex: number, out: THREE.Vector3): THREE.Vector3 {
+    const posArr = (this.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    const i3 = vertexIndex * 3;
+    return out.set(posArr[i3], posArr[i3 + 1], posArr[i3 + 2]);
+  }
+
+  public getLiveVertexNormal(vertexIndex: number, out: THREE.Vector3): THREE.Vector3 {
+    const normArr = (this.geometry.attributes.normal as THREE.BufferAttribute).array as Float32Array;
+    const i3 = vertexIndex * 3;
+    return out.set(normArr[i3], normArr[i3 + 1], normArr[i3 + 2]).normalize();
   }
 
   public getVertexDisplacement(vertexIndex: number, out: THREE.Vector3): THREE.Vector3 {

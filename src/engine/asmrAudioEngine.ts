@@ -461,18 +461,19 @@ class AsmrAudioEngine {
       osc.stop(now + dur + 0.02);
       lfo.stop(now + dur + 0.02);
     } else {
-      const dur = 0.18;
+      // Slow velvety memory-foam air-inhale puff on release!
+      const dur = material === 'soft-dough' ? 0.32 : 0.2;
       this.trackVoice(dur);
       const noise = this.spawnNoise(ctx, this.pinkBuf, dur);
       const lp = ctx.createBiquadFilter();
       lp.type = 'bandpass';
-      lp.Q.value = 1.8;
-      lp.frequency.setValueAtTime((material === 'cream' ? 520 : 210) * jitter, now);
-      lp.frequency.exponentialRampToValueAtTime((material === 'cream' ? 920 : 380) * jitter, now + dur);
+      lp.Q.value = material === 'soft-dough' ? 1.5 : 2.1;
+      lp.frequency.setValueAtTime((material === 'cream' ? 540 : 170) * jitter, now);
+      lp.frequency.exponentialRampToValueAtTime((material === 'cream' ? 1050 : 420) * jitter, now + dur);
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.11 * e, now + 0.035);
+      g.gain.linearRampToValueAtTime(0.14 * e, now + 0.045);
       g.gain.exponentialRampToValueAtTime(0.001, now + dur);
       noise.connect(lp).connect(g).connect(this.sfxBus);
     }
@@ -643,6 +644,78 @@ class AsmrAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     src.connect(bp).connect(g).connect(this.sfxBus);
+  }
+
+  /**
+   * Subtle mobile haptic pulse (gracefully no-ops on desktop / unsupported browsers).
+   */
+  public triggerHaptic(pattern: number | number[]): void {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(pattern);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Tiny sparkling cream micro-bubble pop or peach water-droplet plink!
+   */
+  public playSurprisePop(kind: 'bubble' | 'droplet' | 'steam'): void {
+    if (!this.canTrigger(`surprise-${kind}`, 95)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.pinkBuf) return;
+
+    const now = ctx.currentTime;
+    const jitter = 0.88 + Math.random() * 0.24;
+
+    if (kind === 'droplet') {
+      // Crystal water droplet plink (rapid upward pitch chirp)
+      const dur = 0.085;
+      this.trackVoice(dur);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(680 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(1680 * jitter, now + 0.065);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(g).connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    } else if (kind === 'bubble') {
+      // Delicate whipped-cream micro-bubble pop!
+      const dur = 0.065;
+      this.trackVoice(dur);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(420 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(980 * jitter, now + 0.045);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.095, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(g).connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    } else {
+      // Warm roasted-sweet-potato soft steam whisper
+      const dur = 0.24;
+      this.trackVoice(dur);
+      const src = this.spawnNoise(ctx, this.pinkBuf, dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1200 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime(2100 * jitter, now + dur);
+      bp.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.045, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      src.connect(bp).connect(g).connect(this.sfxBus);
+    }
   }
 
   /**

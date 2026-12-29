@@ -246,7 +246,7 @@ export const useGameStore = create<GameState>()(
       clearToast: () => set({ toastMessage: null }),
     }),
     {
-      name: 'sweet-potato-club-v1',
+      name: 'sweet-potato-club-v2',
       partialize: (state) => ({
         currentToyId: state.currentToyId,
         physicsOverrides: state.physicsOverrides,

@@ -9,6 +9,12 @@ import {
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { TOY_MAP } from '../../data/toys';
+import {
+  SurpriseBurstRequest,
+  SurpriseParticleSystem,
+  ToyKawaiiFace,
+  WarmButterPatAccent,
+} from './TactileSurprises';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
 
 interface SquishyToyMeshProps {
@@ -39,12 +45,14 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const toyDef = TOY_MAP[toyId];
 
-  // Build unique high-density 3D geometry + micro-surface textures + soft-body deformer per toy
   const geometry = useMemo(() => createToyGeometry(toyId), [toyId]);
   const textures = useMemo(() => createMicroSurfaceTextures(toyId), [toyId]);
   const deformer = useMemo(() => new SoftBodyDeformer(geometry, 0.0), [geometry]);
 
-  // Cleanup GPU resources on toy switch
+  const burstQueueRef = useRef<SurpriseBurstRequest[]>([]);
+  const burstSeqRef = useRef(1);
+  const lastSurpriseTimeRef = useRef(0);
+
   useEffect(() => {
     return () => {
       geometry.dispose();
@@ -53,21 +61,27 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     };
   }, [geometry, textures]);
 
-  // Entrance bounce animation on mount / toy switch / restore
-  const entranceScaleRef = useRef(0.86);
+  const entranceScaleRef = useRef(0.84);
   useEffect(() => {
     entranceScaleRef.current = 0.84;
+    burstQueueRef.current = [];
     deformer.reset(true);
   }, [deformer, resetSignal]);
 
-  // Soft juicy pop when crispy shell shatters off the honey core!
+  // Exciting juicy pop + honey sparkle reveal when crispy shell shatters off!
   useEffect(() => {
     if (shatterPopCount > 0) {
-      deformer.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 2.1);
+      deformer.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 2.35);
+      burstQueueRef.current.push({
+        id: burstSeqRef.current++,
+        kind: 'honey',
+        origin: new THREE.Vector3(0, 1.05, 0.35),
+        normal: new THREE.Vector3(0, 1, 0.3).normalize(),
+        intensity: 1.0,
+      });
     }
   }, [shatterPopCount, deformer]);
 
-  // Pointer interaction state (refs for zero re-renders during 60fps squishing)
   const isHoldingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const holdTimeRef = useRef(0);
@@ -79,7 +93,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const lastAudioTimeRef = useRef(0);
   const idleClockRef = useRef(0);
 
-  // Reusable scratch objects (zero per-frame GC allocation)
   const scratchRaycaster = useMemo(() => new THREE.Raycaster(), []);
   const scratchNdc = useMemo(() => new THREE.Vector2(), []);
   const scratchIntersect = useMemo(() => new THREE.Vector3(), []);
@@ -87,7 +100,55 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const scratchInvMatrix = useMemo(() => new THREE.Matrix4(), []);
   const scratchCamDir = useMemo(() => new THREE.Vector3(), []);
 
-  // Ensure pointer release always works even if finger leaves the mesh or canvas
+  const emitMaterialSurprise = (
+    origin: THREE.Vector3,
+    normal: THREE.Vector3,
+    intensity: number,
+    minGapMs = 260,
+  ) => {
+    const now = performance.now();
+    if (now - lastSurpriseTimeRef.current < minGapMs) return;
+    lastSurpriseTimeRef.current = now;
+
+    if (toyId === 'roasted-sweet-potato') {
+      burstQueueRef.current.push({
+        id: burstSeqRef.current++,
+        kind: 'steam',
+        origin: origin.clone().add(new THREE.Vector3(0, 0.2, 0)),
+        normal: new THREE.Vector3(0, 1, 0),
+        intensity,
+      });
+      asmrAudio.playSurprisePop('steam');
+    } else if (toyId === 'crispy-sweet-potato') {
+      burstQueueRef.current.push({
+        id: burstSeqRef.current++,
+        kind: 'honey',
+        origin: origin.clone(),
+        normal: normal.clone(),
+        intensity,
+      });
+      asmrAudio.playSurprisePop('bubble');
+    } else if (toyId === 'purple-yam-cream') {
+      burstQueueRef.current.push({
+        id: burstSeqRef.current++,
+        kind: 'bubble',
+        origin: origin.clone(),
+        normal: normal.clone(),
+        intensity,
+      });
+      asmrAudio.playSurprisePop('bubble');
+    } else if (toyId === 'peach-jelly') {
+      burstQueueRef.current.push({
+        id: burstSeqRef.current++,
+        kind: 'droplet',
+        origin: origin.clone(),
+        normal: normal.clone(),
+        intensity,
+      });
+      asmrAudio.playSurprisePop('droplet');
+    }
+  };
+
   useEffect(() => {
     const finishDrag = () => {
       if (!isHoldingRef.current) return;
@@ -98,15 +159,14 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
       const releaseEnergy = deformer.applyReleaseBounce(physics);
       const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
-      asmrAudio.playRelease(soundMat, Math.max(0.22, releaseEnergy));
+      asmrAudio.playRelease(soundMat, Math.max(0.24, releaseEnergy));
     };
 
     const handleWindowPointerMove = (ev: PointerEvent) => {
       if (!isHoldingRef.current) return;
       if (activePointerIdRef.current !== null && ev.pointerId !== activePointerIdRef.current) return;
 
-      const canvas = gl.domElement;
-      const rect = canvas.getBoundingClientRect();
+      const rect = gl.domElement.getBoundingClientRect();
       scratchNdc.set(
         ((ev.clientX - rect.left) / rect.width) * 2 - 1,
         -((ev.clientY - rect.top) / rect.height) * 2 + 1,
@@ -115,8 +175,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       scratchRaycaster.setFromCamera(scratchNdc, camera);
       if (scratchRaycaster.ray.intersectPlane(dragPlaneRef.current, scratchIntersect)) {
         const delta = scratchIntersect.clone().sub(lastWorldDragPointRef.current);
-        // Clamp extreme single-frame jumps on touch resume
-        if (delta.length() < 1.2) {
+        if (delta.length() < 1.25) {
           pendingDragDeltaWorldRef.current.add(delta);
         }
         lastWorldDragPointRef.current.copy(scratchIntersect);
@@ -136,7 +195,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (interactionMode === 'orbit' || coveredByCrust) return;
-    // Only single-finger / left-click squishes; allow multi-touch pinch zoom to pass to OrbitControls
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     e.stopPropagation();
@@ -150,7 +208,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     holdTimeRef.current = 0;
     onToyDragStateChange(true);
 
-    // Convert exact world raycast point & normal into mesh local coordinates
     const localPoint = mesh.worldToLocal(e.point.clone());
     localHitPointRef.current.copy(localPoint);
 
@@ -163,17 +220,21 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       .normalize();
     localHitNormalRef.current.copy(localNormal);
 
-    // Camera-facing drag plane anchored at the exact touch point for intuitive stretching
     camera.getWorldDirection(scratchCamDir);
     dragPlaneRef.current.setFromNormalAndCoplanarPoint(scratchCamDir.negate(), e.point);
     lastWorldDragPointRef.current.copy(e.point);
     pendingDragDeltaWorldRef.current.set(0, 0, 0);
 
-    // Immediate crisp poke impulse + ASMR squish feedback
-    const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.72, physics);
+    const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.78, physics);
     const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
-    asmrAudio.playSquish(soundMat, Math.max(0.42, energy + 0.32));
+    asmrAudio.playSquish(soundMat, Math.max(0.45, energy + 0.34));
+    asmrAudio.triggerHaptic(toyId === 'peach-jelly' ? 12 : 8);
     recordSquish(toyId);
+
+    // Peach jelly flicks sparkling dewdrops on snappy taps!
+    if (toyId === 'peach-jelly') {
+      emitMaterialSurprise(localPoint, localNormal, 0.85, 220);
+    }
   };
 
   useFrame((_, rawDelta) => {
@@ -182,7 +243,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     const group = groupRef.current;
     if (!mesh || !group) return;
 
-    // Smooth soft entrance scale spring
     if (Math.abs(entranceScaleRef.current - 1) > 0.001) {
       entranceScaleRef.current += (1 - entranceScaleRef.current) * Math.min(1, dt * 11);
       group.scale.setScalar(entranceScaleRef.current);
@@ -191,15 +251,13 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     if (isHoldingRef.current) {
       holdTimeRef.current += dt;
 
-      // Convert accumulated world drag delta into mesh local space
       scratchLocalDelta.copy(pendingDragDeltaWorldRef.current);
       if (scratchLocalDelta.lengthSq() > 1e-8) {
         scratchInvMatrix.copy(mesh.matrixWorld).invert();
         scratchLocalDelta.transformDirection(scratchInvMatrix).multiplyScalar(
           pendingDragDeltaWorldRef.current.length(),
         );
-        // Shift local focus gently along the drag so kneading travels across the surface!
-        localHitPointRef.current.addScaledVector(scratchLocalDelta, 0.32);
+        localHitPointRef.current.addScaledVector(scratchLocalDelta, 0.34);
       }
 
       const { indentEnergy, stretchEnergy } = deformer.applyPressAndDrag(
@@ -213,106 +271,108 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
       pendingDragDeltaWorldRef.current.set(0, 0, 0);
 
-      // Dynamic velocity-mapped stretching & deep-squeeze ASMR triggers
       const now = performance.now();
       const soundMat = toyId === 'crispy-sweet-potato' ? 'soft-dough' : toyDef.materialKind;
-      if (stretchEnergy > 0.09 && now - lastAudioTimeRef.current > 125) {
-        asmrAudio.playStretch(soundMat, Math.min(1, stretchEnergy * 2.2));
+
+      if (stretchEnergy > 0.08 && now - lastAudioTimeRef.current > 120) {
+        asmrAudio.playStretch(soundMat, Math.min(1, stretchEnergy * 2.3));
         lastAudioTimeRef.current = now;
+        // Pulling purple yam cream or honey core pops tactile micro-bubbles / droplets!
+        if (toyId === 'purple-yam-cream' || toyId === 'crispy-sweet-potato') {
+          emitMaterialSurprise(localHitPointRef.current, localHitNormalRef.current, stretchEnergy * 2, 240);
+        }
       } else if (
-        holdTimeRef.current > 0.24 &&
-        holdTimeRef.current < 0.7 &&
+        holdTimeRef.current > 0.28 &&
         indentEnergy > 0.06 &&
-        now - lastAudioTimeRef.current > 240
+        now - lastAudioTimeRef.current > 260
       ) {
-        asmrAudio.playSquish(soundMat, 0.48);
+        asmrAudio.playSquish(soundMat, 0.45);
         lastAudioTimeRef.current = now;
+        // Deep sustained squeeze on warm roasted sweet potato releases gentle steam curls!
+        if (toyId === 'roasted-sweet-potato') {
+          emitMaterialSurprise(localHitPointRef.current, localHitNormalRef.current, 0.75, 480);
+        }
       }
     }
 
-    // Advance soft-body spring-damper physics
     const activeEnergy = deformer.step(dt, physics, isHoldingRef.current);
 
-    // Subtle cozy breathing motion only when resting untouched
     if (!isHoldingRef.current && activeEnergy < 0.02) {
       idleClockRef.current += dt;
-      const breath = Math.sin(idleClockRef.current * 1.9) * 0.012;
+      const breath = Math.sin(idleClockRef.current * 1.85) * 0.011;
       group.scale.set(
-        entranceScaleRef.current * (1 + breath * 0.4),
-        entranceScaleRef.current * (1 - breath * 0.55),
-        entranceScaleRef.current * (1 + breath * 0.4),
+        entranceScaleRef.current * (1 + breath * 0.42),
+        entranceScaleRef.current * (1 - breath * 0.52),
+        entranceScaleRef.current * (1 + breath * 0.42),
       );
     }
   });
 
-  // Per-toy bespoke physical material configuration
   const materialProps = useMemo(() => {
     if (toyId === 'roasted-sweet-potato') {
       return {
         vertexColors: true,
-        roughness: 0.72,
+        roughness: 0.7,
         metalness: 0.0,
         bumpMap: textures.bumpMap,
-        bumpScale: 0.024,
+        bumpScale: 0.026,
         roughnessMap: textures.roughnessMap,
-        clearcoat: 0.18,
-        clearcoatRoughness: 0.42,
-        sheen: 0.48,
-        sheenRoughness: 0.75,
-        sheenColor: new THREE.Color('#F5CFA0'),
+        clearcoat: 0.2,
+        clearcoatRoughness: 0.38,
+        sheen: 0.52,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color('#F7D2A3'),
       };
     }
 
     if (toyId === 'crispy-sweet-potato') {
-      // Exposed glossy honey-sweet soft core underneath the caramel wax shell
       return {
         vertexColors: true,
-        roughness: 0.24,
+        roughness: 0.2,
         metalness: 0.0,
         bumpMap: textures.bumpMap,
         bumpScale: 0.012,
         roughnessMap: textures.roughnessMap,
-        clearcoat: 0.88,
-        clearcoatRoughness: 0.14,
-        sheen: 0.42,
-        sheenRoughness: 0.45,
-        sheenColor: new THREE.Color('#FFF0B8'),
+        clearcoat: 0.94,
+        clearcoatRoughness: 0.12,
+        sheen: 0.48,
+        sheenRoughness: 0.42,
+        sheenColor: new THREE.Color('#FFF2BF'),
       };
     }
 
     if (toyId === 'purple-yam-cream') {
-      // Fluffy velvety piped buttercream & taro mousse
       return {
         vertexColors: true,
-        roughness: 0.42,
+        roughness: 0.4,
         metalness: 0.0,
         bumpMap: textures.bumpMap,
-        bumpScale: 0.014,
+        bumpScale: 0.015,
         roughnessMap: textures.roughnessMap,
-        clearcoat: 0.24,
-        clearcoatRoughness: 0.36,
-        sheen: 0.78,
-        sheenRoughness: 0.55,
-        sheenColor: new THREE.Color('#FFF6F0'),
+        clearcoat: 0.26,
+        clearcoatRoughness: 0.34,
+        sheen: 0.84,
+        sheenRoughness: 0.5,
+        sheenColor: new THREE.Color('#FFF8F2'),
       };
     }
 
-    // Peach Jelly: crystal-translucent juicy glossy jelly!
+    // Peach Jelly: extra crystal-clear juicy glow
     return {
       vertexColors: true,
-      roughness: 0.07,
+      roughness: 0.055,
       metalness: 0.0,
       bumpMap: textures.bumpMap,
       bumpScale: 0.008,
-      transmission: 0.54,
-      thickness: 1.5,
+      transmission: 0.56,
+      thickness: 1.6,
       ior: 1.38,
-      attenuationColor: new THREE.Color('#FF9CA6'),
-      attenuationDistance: 1.85,
+      attenuationColor: new THREE.Color('#FF9AA5'),
+      attenuationDistance: 1.8,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      sheen: 0.22,
-      sheenColor: new THREE.Color('#FFF2F2'),
+      clearcoatRoughness: 0.035,
+      sheen: 0.26,
+      sheenColor: new THREE.Color('#FFF4F4'),
     };
   }, [textures, toyId]);
 
@@ -328,35 +388,39 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         <meshPhysicalMaterial {...materialProps} />
       </mesh>
 
-      {/* Boutique miniature accent details that ride along dynamically with soft-body deformation */}
+      {/* Surface-tracked reactive kawaii face (hidden inside Crispy Shell until shattered!) */}
+      <ToyKawaiiFace toyId={toyId} deformer={deformer} visible={!coveredByCrust} />
+
+      {/* Bespoke surface-tracked miniature craft accents */}
+      {toyId === 'roasted-sweet-potato' && <WarmButterPatAccent deformer={deformer} />}
       {toyId === 'peach-jelly' && <PeachLeafAccent deformer={deformer} />}
       {toyId === 'purple-yam-cream' && <CreamPearlAccents deformer={deformer} />}
+
+      {/* Physics-driven real-time tactile surprise particles */}
+      <SurpriseParticleSystem burstQueueRef={burstQueueRef} />
     </group>
   );
 };
 
 /**
- * Two cute translucent mint-green jelly leaves nestled at the peach crown,
- * dynamically bobbing and tilting with the peach's soft-body jiggle!
+ * Two cute translucent mint-green jelly leaves glued dynamically to the peach crown.
  */
 const PeachLeafAccent: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
   const leafGroupRef = useRef<THREE.Group>(null);
   const basePos = useMemo(() => new THREE.Vector3(0.04, 1.82, -0.06), []);
   const anchorIdx = useMemo(() => deformer.findNearestVertex(basePos), [deformer, basePos]);
+  const livePos = useMemo(() => new THREE.Vector3(), []);
   const dispScratch = useMemo(() => new THREE.Vector3(), []);
 
   useFrame(() => {
     if (!leafGroupRef.current) return;
+    deformer.getLiveVertexPosition(anchorIdx, livePos);
     deformer.getVertexDisplacement(anchorIdx, dispScratch);
-    leafGroupRef.current.position.set(
-      basePos.x + dispScratch.x,
-      basePos.y + dispScratch.y,
-      basePos.z + dispScratch.z,
-    );
+    leafGroupRef.current.position.set(livePos.x, livePos.y + 0.03, livePos.z);
     leafGroupRef.current.rotation.set(
-      0.15 + dispScratch.z * 0.9,
+      0.15 + dispScratch.z * 1.15 + deformer.currentWobble * 0.28,
       0.4,
-      -0.1 - dispScratch.x * 0.9,
+      -0.1 - dispScratch.x * 1.15,
     );
   });
 
@@ -366,9 +430,9 @@ const PeachLeafAccent: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer })
         <sphereGeometry args={[1, 20, 14]} />
         <meshPhysicalMaterial
           color="#96CF9B"
-          roughness={0.14}
-          clearcoat={0.9}
-          transmission={0.35}
+          roughness={0.12}
+          clearcoat={0.95}
+          transmission={0.38}
           thickness={0.4}
         />
       </mesh>
@@ -376,9 +440,9 @@ const PeachLeafAccent: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer })
         <sphereGeometry args={[1, 20, 14]} />
         <meshPhysicalMaterial
           color="#A9DBA4"
-          roughness={0.16}
-          clearcoat={0.85}
-          transmission={0.35}
+          roughness={0.14}
+          clearcoat={0.9}
+          transmission={0.38}
           thickness={0.4}
         />
       </mesh>
@@ -387,8 +451,7 @@ const PeachLeafAccent: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer })
 };
 
 /**
- * Tiny dainty pearl-sugar accents tucked into the purple yam cream swirl,
- * sinking & rebounding right along with the cream!
+ * Tiny dainty pearl-sugar accents glued to live purple yam cream vertices.
  */
 const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer }) => {
   const pearlSpecs = useMemo(
@@ -407,18 +470,16 @@ const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer 
     [deformer, pearlSpecs],
   );
   const meshRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const dispScratch = useMemo(() => new THREE.Vector3(), []);
+  const livePos = useMemo(() => new THREE.Vector3(), []);
+  const liveNorm = useMemo(() => new THREE.Vector3(), []);
 
   useFrame(() => {
     for (let i = 0; i < pearlSpecs.length; i++) {
       const m = meshRefs.current[i];
       if (!m) continue;
-      deformer.getVertexDisplacement(anchorIndices[i], dispScratch);
-      m.position.set(
-        pearlSpecs[i].pos.x + dispScratch.x,
-        pearlSpecs[i].pos.y + dispScratch.y,
-        pearlSpecs[i].pos.z + dispScratch.z,
-      );
+      deformer.getLiveVertexPosition(anchorIndices[i], livePos);
+      deformer.getLiveVertexNormal(anchorIndices[i], liveNorm);
+      m.position.copy(livePos).addScaledVector(liveNorm, pearlSpecs[i].r * 0.55);
     }
   });
 
@@ -436,9 +497,9 @@ const CreamPearlAccents: React.FC<{ deformer: SoftBodyDeformer }> = ({ deformer 
           <sphereGeometry args={[p.r, 14, 12]} />
           <meshPhysicalMaterial
             color={p.color}
-            roughness={0.18}
+            roughness={0.16}
             metalness={0.12}
-            clearcoat={0.9}
+            clearcoat={0.95}
           />
         </mesh>
       ))}

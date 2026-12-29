@@ -6,13 +6,11 @@ export const OnboardingHint: React.FC = () => {
 
   return (
     <div className={`onboarding-hint ${hasInteracted ? 'is-hidden' : ''}`} aria-hidden={hasInteracted}>
-      <span>轻点按压</span>
+      <span>按住深捏</span>
       <i />
-      <span>长按深陷</span>
+      <span>拖动拉扯</span>
       <i />
-      <span>拖动拉伸</span>
-      <i />
-      <span>空白处拖拽旋转</span>
+      <span>空白处旋转</span>
     </div>
   );
 };
