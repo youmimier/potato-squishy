@@ -1,5 +1,11 @@
 import type { MaterialKind } from '../types/toy';
 import type { SecretKind } from '../types/secret';
+import {
+  CrispySugarSoundEngine,
+  type CrispyAudioStage,
+  type CrispyAudioTelemetryEvent,
+  type FragmentCollisionEvent,
+} from './crispySoundEngine';
 
 /**
  * Procedural Layered ASMR Audio Engine (Web Audio API).
@@ -38,6 +44,9 @@ class AsmrAudioEngine {
   private lastTriggerTimes = new Map<string, number>();
   /** Anti-repetition pitch cycle so consecutive taps always sound organic & varied */
   private variationStep = 0;
+  /** Dedicated V2.4 pre-baked multi-sample sugar-crust & fragment acoustic engine */
+  private readonly crispyEngine = new CrispySugarSoundEngine();
+  private materialLog: Array<{ t: number; action: string; material: MaterialKind; force: number }> = [];
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -69,21 +78,24 @@ class AsmrAudioEngine {
       this.sfxBus = this.ctx.createGain();
       this.sfxBus.gain.value = 0.96;
 
-      // Dedicated plastic-bag layer bus balanced cleanly below primary food body sounds
+      // Dedicated plastic-bag layer bus balanced cleanly below primary food & sugar-crack sounds
       this.bagBus = this.ctx.createGain();
-      this.bagBus.gain.value = 0.62;
+      this.bagBus.gain.value = 0.48;
 
       // Subtle cozy miniature-studio room ambience reverb
       this.reverbNode = this.ctx.createConvolver();
-      this.reverbNode.buffer = this.createRoomImpulse(this.ctx, 0.38, 3.4);
+      this.reverbNode.buffer = this.createRoomImpulse(this.ctx, 0.34, 3.6);
       this.reverbGain = this.ctx.createGain();
-      this.reverbGain.gain.value = 0.14;
+      this.reverbGain.gain.value = 0.12;
 
       this.sfxBus.connect(warmthShelf);
       this.bagBus.connect(warmthShelf);
       this.sfxBus.connect(this.reverbNode);
       this.reverbNode.connect(this.reverbGain);
       this.reverbGain.connect(warmthShelf);
+
+      // Initialize V2.4 pre-baked sugar-crust & fragment acoustic engine into the same warm master chain
+      this.crispyEngine.init(this.ctx, warmthShelf);
 
       warmthShelf.connect(compressor);
       compressor.connect(this.masterGain);
@@ -284,6 +296,8 @@ class AsmrAudioEngine {
     const now = ctx.currentTime;
     const f = Math.max(0.14, Math.min(1, force));
     const jitter = this.nextPitchJitter(0.2);
+    this.materialLog.push({ t: Math.round(performance.now()), action: 'squish', material, force: +f.toFixed(2) });
+    if (this.materialLog.length > 80) this.materialLog.shift();
 
     if (material === 'soft-dough') {
       // Warm low-mid muffled dough squeeze + pillowy thump
@@ -391,32 +405,32 @@ class AsmrAudioEngine {
       osc.stop(now + dur + 0.02);
       lfo.stop(now + dur + 0.02);
     } else if (material === 'crispy-wax') {
-      // Hollow glossy wax-shell tap
-      const dur = 0.09;
+      // Soft finger contact on thin candied sugar shell resting over soft roasted sweet potato
+      const dur = 0.075;
       this.trackVoice(dur);
 
-      const tap = this.spawnNoise(ctx, this.whiteBuf, 0.045);
+      const tap = this.spawnNoise(ctx, this.pinkBuf, 0.036);
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = (2100 + f * 700) * jitter;
-      bp.Q.value = 4.2;
+      bp.frequency.value = (1350 + f * 480) * jitter;
+      bp.Q.value = 2.1;
 
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.26 * f, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      gain.gain.setValueAtTime(0.16 * f, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
       tap.connect(bp).connect(gain).connect(this.sfxBus);
 
-      // Subtle hollow shell resonance
-      const ping = ctx.createOscillator();
-      ping.type = 'triangle';
-      ping.frequency.setValueAtTime(880 * jitter, now);
-      ping.frequency.exponentialRampToValueAtTime(520 * jitter, now + 0.05);
-      const pGain = ctx.createGain();
-      pGain.gain.setValueAtTime(0.09 * f, now);
-      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-      ping.connect(pGain).connect(this.sfxBus);
-      ping.start(now);
-      ping.stop(now + 0.07);
+      // Subtle warm soft-sweet-potato cushion underneath the sugar shell
+      const cushion = ctx.createOscillator();
+      cushion.type = 'sine';
+      cushion.frequency.setValueAtTime(145 * jitter, now);
+      cushion.frequency.exponentialRampToValueAtTime(78 * jitter, now + 0.055);
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime(0.09 * f, now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      cushion.connect(cGain).connect(this.sfxBus);
+      cushion.start(now);
+      cushion.stop(now + 0.07);
     } else if (material === 'slime') {
       // Wet glossy viscous slime squelch + tiny sticky bubble pop
       const dur = 0.24 + f * 0.12;
@@ -596,171 +610,117 @@ class AsmrAudioEngine {
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* V2.4 Physically-Bound Candied Sugar-Shell & Fragment Audio API     */
+  /* ------------------------------------------------------------------ */
+
   /**
-   * Crispy caramel-wax shell crack formation (crisp staggered high-frequency fracture snaps).
+   * 1. 糖壳初次破裂 / 裂纹形成:
+   * Dry, crisp, short finger-pressed hard-sugar crack with warm low-mid body (NEVER glass shatter!).
    */
-  public playCrustCrack(intensity = 0.7): void {
-    if (!this.canTrigger('crack', 65)) return;
+  public playCrustCrack(intensity = 0.7, bagged = true): void {
+    if (!this.canTrigger('crack', 72)) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
-
-    const now = ctx.currentTime;
-    const snaps = 3 + Math.floor(intensity * 5);
-    this.trackVoice(0.18);
-
-    for (let i = 0; i < snaps; i++) {
-      const delay = i * (0.007 + Math.random() * 0.015);
-      const snapDur = 0.012 + Math.random() * 0.014;
-      const src = this.spawnNoise(ctx, this.whiteBuf, snapDur, delay);
-
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 2300 + Math.random() * 3800;
-      bp.Q.value = 2.8 + Math.random() * 3.5;
-
-      const gain = ctx.createGain();
-      const peak = (0.28 + Math.random() * 0.22) * (0.65 + intensity * 0.45);
-      gain.gain.setValueAtTime(0.0001, now + delay);
-      gain.gain.linearRampToValueAtTime(peak, now + delay + 0.0015);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + snapDur);
-
-      src.connect(bp).connect(gain).connect(this.sfxBus);
-    }
+    if (!ctx) return;
+    this.crispyEngine.playInitialCrack(intensity, bagged);
   }
 
   /**
-   * Full crispy shell shatter burst + cascading wax flakes.
+   * 主糖壳断裂 (single authentic break transient — cascading sounds come from real falling/colliding shards!).
    */
-  public playCrustShatter(): void {
+  public playCrustShatter(bagged = true): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf || !this.pinkBuf) return;
-
-    const now = ctx.currentTime;
-    this.trackVoice(0.45);
-
-    // Primary crisp burst
-    const burst = this.spawnNoise(ctx, this.whiteBuf, 0.14);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1400, now);
-    hp.frequency.exponentialRampToValueAtTime(4200, now + 0.12);
-
-    const bGain = ctx.createGain();
-    bGain.gain.setValueAtTime(0.48, now);
-    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    burst.connect(hp).connect(bGain).connect(this.sfxBus);
-
-    // Rapid cascade of crisp wax snaps
-    for (let i = 0; i < 11; i++) {
-      const delay = 0.01 + Math.random() * 0.22;
-      const d = 0.016 + Math.random() * 0.02;
-      const src = this.spawnNoise(ctx, this.whiteBuf, d, delay);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 2200 + Math.random() * 4800;
-      bp.Q.value = 4 + Math.random() * 4;
-
-      const g = ctx.createGain();
-      const amp = 0.22 * (1 - delay * 2.5);
-      g.gain.setValueAtTime(Math.max(0.04, amp), now + delay);
-      g.gain.exponentialRampToValueAtTime(0.001, now + delay + d);
-      src.connect(bp).connect(g).connect(this.sfxBus);
-    }
-
-    // Soft pop of exposed warm core underneath
-    const corePop = ctx.createOscillator();
-    corePop.type = 'sine';
-    corePop.frequency.setValueAtTime(140, now + 0.02);
-    corePop.frequency.exponentialRampToValueAtTime(62, now + 0.16);
-    const cGain = ctx.createGain();
-    cGain.gain.setValueAtTime(0.24, now + 0.02);
-    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-    corePop.connect(cGain).connect(this.sfxBus);
-    corePop.start(now + 0.02);
-    corePop.stop(now + 0.18);
+    if (!ctx) return;
+    this.crispyEngine.playMainShellBreak(bagged);
   }
 
   /**
-   * Falling wax shard clinking against the ceramic plate.
+   * 2. 大块糖片脱落 (bound to real Tier 0/1 curved plate detachment wave!).
    */
-  public playShardBounce(size = 0.5, speed = 0.6): void {
-    if (!this.canTrigger('shard-bounce', 38)) return;
+  public playLargeFragmentDetach(fragmentSize: number, bagged = true, fragmentId?: number): void {
+    if (this.muted) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
-
-    const now = ctx.currentTime;
-    const dur = 0.055;
-    this.trackVoice(dur);
-
-    const freq = (2400 + (1 - size) * 2400) * (0.9 + Math.random() * 0.2);
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + dur);
-
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.075 * Math.min(1, speed), now);
-    g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
-
-    osc.connect(g).connect(this.sfxBus);
-    osc.start(now);
-    osc.stop(now + dur + 0.005);
+    if (!ctx) return;
+    this.crispyEngine.playLargeFragmentDetach(fragmentSize, bagged, fragmentId);
   }
 
   /**
-   * Pressing / crushing a fallen shard into finer crispy crumbs!
+   * 3. 小碎片碰撞 / 落底 / 撞袋壁 (real velocity threshold + per-shard cooldown + coalescing!).
    */
-  public playShardCrush(tier: number): void {
-    if (!this.canTrigger('shard-crush', 45)) return;
+  public playFragmentCollision(ev: FragmentCollisionEvent): void {
+    if (this.muted) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
-
-    const now = ctx.currentTime;
-    const grainCount = tier === 0 ? 7 : 5;
-    this.trackVoice(0.14);
-
-    for (let i = 0; i < grainCount; i++) {
-      const delay = i * (0.005 + Math.random() * 0.009);
-      const d = 0.01 + Math.random() * 0.012;
-      const src = this.spawnNoise(ctx, this.whiteBuf, d, delay);
-
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = (2600 + tier * 900) + Math.random() * 3200;
-      bp.Q.value = 2.4 + Math.random() * 3.0;
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.24 + Math.random() * 0.14, now + delay);
-      g.gain.exponentialRampToValueAtTime(0.001, now + delay + d);
-
-      src.connect(bp).connect(g).connect(this.sfxBus);
-    }
+    if (!ctx) return;
+    this.crispyEngine.playFragmentCollision(ev);
   }
 
   /**
-   * Sweeping shards across the ceramic plate.
+   * 4. 糖屑落入塑料袋 (soft granular rustle muffled by thin plastic film!).
    */
-  public playShardSweep(speed = 0.5): void {
-    if (!this.canTrigger('shard-sweep', 70)) return;
+  public playBagCrumbLanding(velocity: number, density = 0.5, bagged = true): void {
+    if (this.muted) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
+    if (!ctx) return;
+    this.crispyEngine.playBagCrumbLanding(velocity, density, bagged);
+  }
 
-    const now = ctx.currentTime;
-    const dur = 0.075;
-    this.trackVoice(dur);
+  /**
+   * Backwards-compatible wrapper mapped cleanly to realistic bag-floor fragment collision.
+   */
+  public playShardBounce(size = 0.5, speed = 0.6, bagged = true, fragmentId = 0): void {
+    this.playFragmentCollision({
+      fragmentId,
+      collisionVelocity: speed * 1.6,
+      fragmentMass: Math.pow(Math.max(0.2, size), 3),
+      fragmentSize: size,
+      surface: bagged ? 'bag-floor' : 'table',
+      bagged,
+    });
+  }
 
-    const src = this.spawnNoise(ctx, this.whiteBuf, dur);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 3200 + Math.random() * 1400;
-    bp.Q.value = 3.2;
+  /**
+   * 5. 二次碾碎 (continuous fine brittle crunch -> delicate sugar-grit & bag film rub!).
+   */
+  public playShardCrush(tier: number, intensity = 0.78, bagged = true): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.crispyEngine.playSecondaryCrush(tier, intensity, bagged);
+  }
 
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.08 * Math.min(1, speed), now + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  /**
+   * Sweeping / rubbing sugar shards & crumbs inside the plastic pouch.
+   */
+  public playShardSweep(speed = 0.5, bagged = true): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.crispyEngine.playBagCrumbSweep(speed, bagged);
+  }
 
-    src.connect(bp).connect(g).connect(this.sfxBus);
+  /**
+   * Dynamic mix stage controller (intact / cracking / falling / crushing / settled).
+   */
+  public setCrispyAudioStage(stage: CrispyAudioStage): void {
+    this.crispyEngine.setMixStage(stage);
+  }
+
+  /**
+   * Diagnostic telemetry accessor for automated acoustic & physics-sync acceptance verification.
+   */
+  public getAudioDiagnostics(): {
+    crispyEvents: CrispyAudioTelemetryEvent[];
+    materialEvents: Array<{ t: number; action: string; material: MaterialKind; force: number }>;
+  } {
+    return {
+      crispyEvents: this.crispyEngine.getTelemetry(),
+      materialEvents: this.materialLog,
+    };
+  }
+
+  public clearAudioDiagnostics(): void {
+    this.crispyEngine.clearTelemetry();
+    this.materialLog = [];
   }
 
   /**
@@ -1082,3 +1042,7 @@ class AsmrAudioEngine {
 }
 
 export const asmrAudio = new AsmrAudioEngine();
+
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __asmrAudio?: AsmrAudioEngine }).__asmrAudio = asmrAudio;
+}

@@ -129,6 +129,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
   const isSweepingRef = useRef(false);
   const lastSweepPointRef = useRef(new THREE.Vector3());
+  const audioSettledNotifiedRef = useRef(false);
 
   const shellDownTimeRef = useRef(0);
   const shellDragDistRef = useRef(0);
@@ -160,8 +161,8 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     vel: THREE.Vector3,
     rad: number,
     bounce: boolean,
-  ) => {
-    if (!bagged) return;
+  ): number => {
+    if (!bagged) return 0;
     const maxX = BAG_INNER_HALF_X - rad;
     const maxZ = BAG_INNER_HALF_Z - rad;
 
@@ -170,8 +171,10 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     let vwx = vel.x * cosRot + vel.z * sinRot;
     let vwz = -vel.x * sinRot + vel.z * cosRot;
 
+    let wallImpactSpeed = 0;
     let hitWall = false;
     if (Math.abs(wx) > maxX) {
+      wallImpactSpeed = Math.max(wallImpactSpeed, Math.abs(vwx));
       wx = Math.sign(wx) * maxX;
       if (bounce) {
         vwx *= -0.32;
@@ -180,6 +183,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       hitWall = true;
     }
     if (Math.abs(wz) > maxZ) {
+      wallImpactSpeed = Math.max(wallImpactSpeed, Math.abs(vwz));
       wz = Math.sign(wz) * maxZ;
       if (bounce) {
         vwz *= -0.32;
@@ -202,6 +206,8 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       pos.y = filmCeilY;
       if (vel.y > 0) vel.y *= -0.22;
     }
+
+    return hitWall ? wallImpactSpeed : 0;
   };
 
   useEffect(() => {
@@ -275,7 +281,9 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     crumbsRef.current = [];
     setShards([]);
     setShattered(false);
+    audioSettledNotifiedRef.current = false;
     clearInstancedMeshes();
+    asmrAudio.setCrispyAudioStage('intact');
     setCrustState('intact', 1, 0);
   }, [resetSignal, crackCanvas, shellDeformer, setCrustState]);
 
@@ -321,9 +329,12 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     appendCrumbs(spawnedCrumbs);
 
     setCrustState('shattered', 0, getTotalPieceCount(mergedShards));
-    asmrAudio.playCrustShatter();
+    audioSettledNotifiedRef.current = false;
+    asmrAudio.playCrustShatter(bagged);
+    // Soft warm moist sweet-potato cushion give underneath the broken sugar shell
+    asmrAudio.playSquish('soft-dough', 0.28);
     if (bagged) {
-      asmrAudio.playPlasticCrinkle(0.95);
+      asmrAudio.playPlasticCrinkle(0.55);
       pouchBridgeRef.current.pulsePoint.copy(impactWorld);
       pouchBridgeRef.current.pulseImpulse = 0.92;
     }
@@ -378,7 +389,8 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       triggerShatter(localPt, worldPt, true);
     } else {
       setCrustState('lifting', integrityRef.current, getTotalPieceCount(nextShards));
-      asmrAudio.playCrustCrack(0.92);
+      asmrAudio.playCrustCrack(0.86, bagged);
+      asmrAudio.playLargeFragmentDetach(0.85, bagged);
       recordCrustCrack();
     }
   };
@@ -483,9 +495,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       appendCrumbs(newCrumbs);
 
       setCrustState(isLifting ? 'lifting' : 'cracking', integrityRef.current, getTotalPieceCount(nextShards));
-      asmrAudio.playCrustCrack(Math.min(1, 0.42 + totalDamage * 0.68));
+      asmrAudio.playCrustCrack(Math.min(1, 0.42 + totalDamage * 0.58), bagged);
+      if (isLifting) {
+        asmrAudio.playLargeFragmentDetach(0.68, bagged);
+      }
+      // Subtle soft sweet-potato give underneath the cracking sugar shell
+      asmrAudio.playSquish('soft-dough', 0.22);
       if (bagged) {
-        asmrAudio.playPlasticCrinkle(0.72);
+        asmrAudio.playPlasticCrinkle(0.42);
         pouchBridgeRef.current.pulsePoint.copy(worldPt);
         pouchBridgeRef.current.pulseImpulse = 0.7;
       }
@@ -559,9 +576,9 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       clampPointToBagWorld(c.position, c.velocity, Math.min(0.22, 0.16 * c.scale), false),
     );
 
-    asmrAudio.playShardCrush(target.tier);
+    asmrAudio.playShardCrush(target.tier, 0.78, bagged);
     if (bagged) {
-      asmrAudio.playPlasticCrinkle(0.68);
+      asmrAudio.playPlasticCrinkle(0.36);
       pouchBridgeRef.current.pulsePoint.copy(e.point);
       pouchBridgeRef.current.pulseImpulse = 0.62;
     }
@@ -633,9 +650,9 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     }
 
     if (touchedAny) {
-      asmrAudio.playShardSweep(Math.min(1, deltaLen * 5));
+      asmrAudio.playShardSweep(Math.min(1, deltaLen * 5), bagged);
       if (bagged) {
-        asmrAudio.playPlasticRub(Math.min(1, deltaLen * 5.5));
+        asmrAudio.playPlasticRub(Math.min(1, deltaLen * 4.2));
         pouchBridgeRef.current.active = true;
         pouchBridgeRef.current.worldPoint.copy(worldPt);
         pouchBridgeRef.current.pendingDrag.add(worldDelta);
@@ -689,8 +706,9 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
     const gravity = -9.6;
     const unbaggedMaxRadius = 2.05;
+    let activeMovingCount = 0;
 
-    // 2. Tier 0 & Tier 1 Rigid-Body Shards (staggered wave release, full collision, piling & strict bag bounds!)
+    // 2. Tier 0 & Tier 1 Rigid-Body Shards (staggered wave release, real physics-bound audio, piling & bag bounds!)
     if (shardsRef.current.length > 0) {
       const list = shardsRef.current;
 
@@ -699,7 +717,16 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           s.releaseDelay -= dt;
           if (s.releaseDelay <= 0) {
             s.released = true;
+            // Real physical event: large curved shell plate or medium flake detaches from the sweet potato!
+            if (s.tier === 0 || Math.random() < 0.35) {
+              asmrAudio.playLargeFragmentDetach(
+                s.tier === 0 ? Math.min(1, s.scale * 0.92) : Math.min(0.6, s.scale * 0.8),
+                bagged,
+                s.id,
+              );
+            }
           } else {
+            activeMovingCount++;
             const mesh = shardMeshRefs.current.get(s.id);
             if (mesh) mesh.visible = false;
             continue;
@@ -711,6 +738,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         mesh.visible = true;
 
         if (!s.settled) {
+          activeMovingCount++;
           s.velocity.y += gravity * dt;
           s.position.addScaledVector(s.velocity, dt);
 
@@ -727,10 +755,19 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
           const restY = BAG_FLOOR_Y + (s.tier === 0 ? 0.018 : 0.013) * s.scale;
           if (s.position.y <= restY) {
+            const impactSpeedY = Math.abs(s.velocity.y);
             s.position.y = restY;
-            if (Math.abs(s.velocity.y) > 0.38) {
+            if (impactSpeedY > 0.34) {
               if (s.bounceCount < 2) {
-                asmrAudio.playShardBounce(s.scale * 0.55, Math.min(1, Math.abs(s.velocity.y) * 0.34));
+                const fragSize = Math.min(1, (s.tier === 0 ? 0.78 : 0.45) * s.scale);
+                asmrAudio.playFragmentCollision({
+                  fragmentId: s.id,
+                  collisionVelocity: impactSpeedY,
+                  fragmentMass: Math.pow(fragSize, 3),
+                  fragmentSize: fragSize,
+                  surface: bagged ? 'bag-floor' : 'table',
+                  bagged,
+                });
               }
               s.velocity.y = -s.velocity.y * 0.24;
               s.velocity.x *= 0.68;
@@ -749,7 +786,23 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           }
 
           if (bagged) {
-            clampPointToBagWorld(s.position, s.velocity, Math.min(0.24, 0.17 * s.scale), true);
+            const wallVel = clampPointToBagWorld(
+              s.position,
+              s.velocity,
+              Math.min(0.24, 0.17 * s.scale),
+              true,
+            );
+            if (wallVel > 0.3) {
+              const fragSize = Math.min(1, (s.tier === 0 ? 0.78 : 0.45) * s.scale);
+              asmrAudio.playFragmentCollision({
+                fragmentId: s.id,
+                collisionVelocity: wallVel,
+                fragmentMass: Math.pow(fragSize, 3),
+                fragmentSize: fragSize,
+                surface: 'bag-wall',
+                bagged: true,
+              });
+            }
           } else {
             const rDist = Math.hypot(s.position.x, s.position.z);
             if (rDist > unbaggedMaxRadius) {
@@ -806,6 +859,20 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
             const rvz = b.velocity.z - a.velocity.z;
             const vn = rvx * nx + rvz * nz;
             if (vn < 0) {
+              const impactSpeed = -vn;
+              // Real physical shard-to-shard collision sound (filtered by velocity threshold + cooldown!)
+              if (impactSpeed > 0.28) {
+                const avgSize = Math.min(1, ((a.scale + b.scale) * 0.5) * (a.tier === 0 || b.tier === 0 ? 0.72 : 0.45));
+                asmrAudio.playFragmentCollision({
+                  fragmentId: a.id,
+                  collisionVelocity: impactSpeed,
+                  fragmentMass: Math.pow(avgSize, 3),
+                  fragmentSize: avgSize,
+                  surface: 'shard',
+                  bagged,
+                });
+              }
+
               const imp = -vn * 0.34;
               a.velocity.x -= nx * imp;
               a.velocity.z -= nz * imp;
@@ -836,7 +903,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       }
     }
 
-    // 3. Tier 2 (Small Thin Chips) & Tier 3 (Fine Sugar Crumbs) Lightweight Tiered Physics + InstancedMesh Update
+    // 3. Tier 2 (Small Thin Chips) & Tier 3 (Fine Sugar Crumbs) Lightweight Tiered Physics + Coalesced Bag Landing Audio
     const crumbs = crumbsRef.current;
     const m2 = tier2MeshRef.current;
     const m3 = tier3MeshRef.current;
@@ -845,9 +912,12 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       let idx3 = 0;
       let anyMoved2 = false;
       let anyMoved3 = false;
+      let crumbLandCount = 0;
+      let maxCrumbLandVel = 0;
 
       for (const c of crumbs) {
         if (!c.released) {
+          activeMovingCount++;
           c.releaseDelay -= dt;
           if (c.releaseDelay <= 0) {
             c.released = true;
@@ -857,6 +927,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         }
 
         if (!c.settled) {
+          activeMovingCount++;
           c.velocity.y += gravity * dt;
           c.position.addScaledVector(c.velocity, dt);
 
@@ -872,8 +943,11 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
           const floorY = BAG_FLOOR_Y + (c.tier === 2 ? 0.009 : 0.006);
           if (c.position.y <= floorY) {
+            const fallVel = Math.abs(c.velocity.y);
             c.position.y = floorY;
-            if (Math.abs(c.velocity.y) > 0.35) {
+            if (fallVel > 0.28) {
+              crumbLandCount++;
+              if (fallVel > maxCrumbLandVel) maxCrumbLandVel = fallVel;
               c.velocity.y = -c.velocity.y * 0.2;
               c.velocity.x *= 0.62;
               c.velocity.z *= 0.62;
@@ -922,6 +996,11 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         }
       }
 
+      // Real coalesced sugar-crumb & chip bag landing rustle (1 smooth layered event per frame max!)
+      if (crumbLandCount > 0 && maxCrumbLandVel > 0.28) {
+        asmrAudio.playBagCrumbLanding(maxCrumbLandVel, Math.min(1, crumbLandCount / 5), bagged);
+      }
+
       if (m2.count !== idx2 || anyMoved2) {
         m2.count = idx2;
         m2.instanceMatrix.needsUpdate = true;
@@ -932,6 +1011,14 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         m3.instanceMatrix.needsUpdate = true;
         if (m3.instanceColor) m3.instanceColor.needsUpdate = true;
       }
+    }
+
+    // Dynamic mix transition to quiet `settled` state once all fragments come to rest!
+    if (shattered && activeMovingCount === 0 && !audioSettledNotifiedRef.current) {
+      audioSettledNotifiedRef.current = true;
+      asmrAudio.setCrispyAudioStage('settled');
+    } else if (activeMovingCount > 0 && audioSettledNotifiedRef.current) {
+      audioSettledNotifiedRef.current = false;
     }
   });
 
