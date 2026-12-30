@@ -69,7 +69,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const markInteracted = useGameStore((s) => s.markInteracted);
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
-  const showToast = useGameStore((s) => s.showToast);
   const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
   const discoverSecret = useGameStore((s) => s.discoverSecret);
   const crustPhase = useGameStore((s) => s.crustPhase);
@@ -94,7 +93,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const sandPileHeightRef = useRef(0);
   const sandCompactionLiveRef = useRef(0);
   const sandMoundMeshRef = useRef<THREE.Mesh | null>(null);
-  const sandFullToastShownRef = useRef(false);
   const lastSandEmitMsRef = useRef(0);
 
   const geometry = useMemo(() => createToyGeometry(toyId, variant), [toyId, variant]);
@@ -261,7 +259,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       physicsController.sandCompaction = 0;
       physicsController.clearSlimeStrands();
       sandCompactionLiveRef.current = 0;
-      sandFullToastShownRef.current = false;
       sandBurstQueueRef.current = [];
       sandPileHeightRef.current = 0;
       if (meshRef.current) meshRef.current.visible = true;
@@ -543,11 +540,11 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     physicsController.onPressStart(localPoint, activePreset);
 
     if (materialPresetId === 'kinetic-sand') {
-      physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + 0.14);
+      physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + 0.042);
       sandBurstQueueRef.current.push({
         localPoint: localPoint.clone(),
         localNormal: localNormal.clone(),
-        amount: 32,
+        amount: 12,
       });
     }
 
@@ -619,20 +616,14 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     const compaction =
       materialPresetId === 'kinetic-sand' ? physicsController.stepSandCompaction(dt) : 0;
     sandCompactionLiveRef.current = compaction;
-    const fullyCrumbled = materialPresetId === 'kinetic-sand' && compaction >= 0.92;
+    const fullyCrumbled = materialPresetId === 'kinetic-sand' && compaction >= 0.94;
     mesh.visible = !fullyCrumbled;
-    if (fullyCrumbled && !sandFullToastShownRef.current) {
-      sandFullToastShownRef.current = true;
-      showToast('已完全捏成流沙！继续按压揉搓可推沙塑形，点「重捏」聚拢复原');
-      if (isHoldingRef.current) {
-        isHoldingRef.current = false;
-        activePointerIdRef.current = null;
-        setPackagePressed(false);
-        setActivelyPlaying(false);
-        onToyDragStateChange(false);
-      }
-    } else if (compaction < 0.2) {
-      sandFullToastShownRef.current = false;
+    if (fullyCrumbled && isHoldingRef.current) {
+      isHoldingRef.current = false;
+      activePointerIdRef.current = null;
+      setPackagePressed(false);
+      setActivelyPlaying(false);
+      onToyDragStateChange(false);
     }
 
     const remain = Math.max(0.01, 1 - compaction / 0.94);
@@ -738,15 +729,15 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
       const now = performance.now();
 
-      if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 95) {
+      if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 145) {
         lastSandEmitMsRef.current = now;
-        physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + 0.085);
+        physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + 0.022);
         sandBurstQueueRef.current.push({
           localPoint: localHitPointRef.current
             .clone()
             .multiply(new THREE.Vector3(sandScaleXZ, sandScaleY, sandScaleXZ)),
           localNormal: localHitNormalRef.current.clone(),
-          amount: 34,
+          amount: 14,
         });
       }
 

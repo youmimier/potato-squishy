@@ -408,7 +408,7 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
     burstQueueRef.current.push({
       localPoint: new THREE.Vector3(lx, Math.max(0.06, worldPt.y), lz),
       localNormal: new THREE.Vector3(0, 1, 0),
-      amount: 34,
+      amount: 14,
     });
   };
 
@@ -429,7 +429,7 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
         if (delta.lengthSq() > 0.0005) {
           sculptSandAtWorldPoint(scratchHit, delta);
           lastWorldPointRef.current.copy(scratchHit);
-          onSandPress?.(0.065);
+          onSandPress?.(0.006);
 
           if (bagged && pouchBridgeRef) {
             pouchBridgeRef.current.active = true;
@@ -487,7 +487,7 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
     onSandDragStateChange?.(true);
 
     sculptSandAtWorldPoint(e.point);
-    onSandPress?.(0.11);
+    onSandPress?.(0.018);
 
     asmrAudio.playSquish('kinetic-sand', 0.62);
     if (bagged) {
