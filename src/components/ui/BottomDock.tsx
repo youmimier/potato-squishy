@@ -8,7 +8,6 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
-  Store,
 } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { TOYS } from '../../data/toys';
@@ -21,6 +20,7 @@ export const BottomDock: React.FC = () => {
   const materialPanelOpen = useGameStore((s) => s.materialPanelOpen);
   const variantPanelOpen = useGameStore((s) => s.variantPanelOpen);
   const crustPhase = useGameStore((s) => s.crustPhase);
+  const sandCrumbled = useGameStore((s) => s.sandCrumbled);
   const bagged = useGameStore((s) => s.bagged);
 
   const selectToy = useGameStore((s) => s.selectToy);
@@ -29,7 +29,6 @@ export const BottomDock: React.FC = () => {
   const setMaterialPanelOpen = useGameStore((s) => s.setMaterialPanelOpen);
   const setVariantPanelOpen = useGameStore((s) => s.setVariantPanelOpen);
   const triggerRestore = useGameStore((s) => s.triggerRestore);
-  const setCabinetOpen = useGameStore((s) => s.setCabinetOpen);
   const toggleBagged = useGameStore((s) => s.toggleBagged);
 
   const [restorePulse, setRestorePulse] = useState(false);
@@ -54,6 +53,8 @@ export const BottomDock: React.FC = () => {
 
   const isCrustBroken =
     currentToyId === 'crispy-sweet-potato' && crustPhase !== 'intact';
+  const needsRestoreHighlight = isCrustBroken || sandCrumbled;
+  const restoreLabel = isCrustBroken ? '重新裹壳' : sandCrumbled ? '聚拢复原' : '重捏';
   const isOrbitLock = interactionMode === 'orbit';
 
   return (
@@ -98,11 +99,11 @@ export const BottomDock: React.FC = () => {
 
         <button
           type="button"
-          className={`dock-action-btn ${isCrustBroken ? 'is-highlight' : ''} ${restorePulse ? 'is-pulsing' : ''}`}
+          className={`dock-action-btn ${needsRestoreHighlight ? 'is-highlight' : ''} ${restorePulse ? 'is-pulsing' : ''}`}
           onClick={handleRestore}
         >
           <RotateCcw size={15} strokeWidth={1.9} className={restorePulse ? 'spin-once' : ''} />
-          <span>{isCrustBroken ? '重新裹壳' : '重捏'}</span>
+          <span>{restoreLabel}</span>
         </button>
 
         <button
@@ -142,15 +143,6 @@ export const BottomDock: React.FC = () => {
         >
           <Orbit size={15} strokeWidth={1.9} />
           <span>{isOrbitLock ? '退回捏捏' : '旋转'}</span>
-        </button>
-
-        <button
-          type="button"
-          className="dock-action-btn"
-          onClick={() => setCabinetOpen(true)}
-        >
-          <Store size={15} strokeWidth={1.9} />
-          <span>玩具柜</span>
         </button>
       </div>
     </div>

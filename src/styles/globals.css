@@ -39,6 +39,8 @@ body,
     'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   overscroll-behavior: none;
 }
 
@@ -49,6 +51,14 @@ body,
   overflow: hidden;
 }
 
+/* Transparent tap-outside backdrop sitting above 3D canvas (z=0) and below TopBar/Dock (z=20) & Popovers (z=30) */
+.popover-dismiss-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  background: transparent;
+}
+
 /* 3D Full-Viewport Miniature Studio */
 .studio-canvas-wrap {
   position: absolute;
@@ -56,6 +66,8 @@ body,
   width: 100%;
   height: 100%;
   touch-action: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition: background 0.55s ease;
   cursor: grab;
 }
@@ -1702,11 +1714,11 @@ body,
 
   .control-bar {
     gap: 2px;
-    padding: 4px 6px;
-    max-width: 100%;
+    padding: 4px 5px;
+    max-width: calc(100vw - 16px);
     overflow-x: auto;
     scrollbar-width: none;
-    justify-content: flex-start;
+    justify-content: center;
   }
 
   .control-bar::-webkit-scrollbar {
@@ -1721,8 +1733,8 @@ body,
   }
 
   .dock-action-btn {
-    padding: 0 9px;
-    gap: 4px;
+    padding: 0 8px;
+    gap: 3px;
     font-size: 11px;
     flex-shrink: 0;
     white-space: nowrap;

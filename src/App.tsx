@@ -16,6 +16,10 @@ export const App: React.FC = () => {
   const ambienceEnabled = useGameStore((s) => s.ambienceEnabled);
   const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
   const isActivelyPlaying = useGameStore((s) => s.isActivelyPlaying);
+  const anyPopoverOpen = useGameStore(
+    (s) => s.materialPanelOpen || s.variantPanelOpen || s.feelPanelOpen || s.settingsOpen,
+  );
+  const closeAllPopovers = useGameStore((s) => s.closeAllPopovers);
 
   // Keep Web Audio engine synchronized with persisted store preferences
   useEffect(() => {
@@ -37,6 +41,13 @@ export const App: React.FC = () => {
   return (
     <main className={`app-shell ${isActivelyPlaying ? 'is-playing' : ''}`}>
       <StudioScene />
+      {anyPopoverOpen && (
+        <div
+          className="popover-dismiss-layer"
+          aria-hidden="true"
+          onPointerDown={closeAllPopovers}
+        />
+      )}
       <TopBar />
       <MaterialPopover />
       <FeelSlidersPopover />

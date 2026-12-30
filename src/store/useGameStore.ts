@@ -51,6 +51,7 @@ interface GameState {
   crustPhase: CrustPhase;
   crustIntegrity: number; // 1.0 -> 0.0
   remainingShards: number;
+  sandCrumbled: boolean;
   resetSignal: number;
   hasInteracted: boolean;
   /** True while user is actively pressing/dragging/squeezing so non-essential UI softly dims */
@@ -77,6 +78,7 @@ interface GameState {
   recordShardCrush: () => void;
 
   setCrustState: (phase: CrustPhase, integrity: number, remainingShards: number) => void;
+  setSandCrumbled: (crumbled: boolean) => void;
   triggerRestore: () => void;
   markInteracted: () => void;
   setActivelyPlaying: (active: boolean) => void;
@@ -93,6 +95,7 @@ interface GameState {
   setMaterialPanelOpen: (open: boolean) => void;
   setVariantPanelOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
+  closeAllPopovers: () => void;
   showToast: (msg: string) => void;
   clearToast: () => void;
 }
@@ -159,6 +162,7 @@ export const useGameStore = create<GameState>()(
       crustPhase: 'intact',
       crustIntegrity: 1,
       remainingShards: 0,
+      sandCrumbled: false,
       resetSignal: 0,
       hasInteracted: false,
       isActivelyPlaying: false,
@@ -178,6 +182,7 @@ export const useGameStore = create<GameState>()(
             crustPhase: 'intact',
             crustIntegrity: 1,
             remainingShards: 0,
+            sandCrumbled: false,
             bagged: true,
             packageState: 'SEALED',
             resetSignal: state.resetSignal + 1,
@@ -206,6 +211,7 @@ export const useGameStore = create<GameState>()(
           const toyId = state.currentToyId;
           const currentBrittleness = state.physicsOverrides[toyId].brittleness;
           return {
+            sandCrumbled: false,
             materialPresets: {
               ...state.materialPresets,
               [toyId]: presetId,
@@ -248,6 +254,7 @@ export const useGameStore = create<GameState>()(
 
       resetCurrentPhysics: () =>
         set((state) => ({
+          sandCrumbled: false,
           materialPresets: {
             ...state.materialPresets,
             [state.currentToyId]: DEFAULT_TOY_MATERIAL_PRESET[state.currentToyId],
@@ -325,11 +332,18 @@ export const useGameStore = create<GameState>()(
               : 'CRACKED',
         })),
 
+      setSandCrumbled: (sandCrumbled) => {
+        if (get().sandCrumbled !== sandCrumbled) {
+          set({ sandCrumbled });
+        }
+      },
+
       triggerRestore: () =>
         set((state) => ({
           crustPhase: 'intact',
           crustIntegrity: 1,
           remainingShards: 0,
+          sandCrumbled: false,
           bagged: true,
           packageState: 'SEALED',
           resetSignal: state.resetSignal + 1,
@@ -412,6 +426,13 @@ export const useGameStore = create<GameState>()(
         })),
       setSettingsOpen: (settingsOpen) =>
         set({ settingsOpen, feelPanelOpen: false, materialPanelOpen: false, variantPanelOpen: false }),
+      closeAllPopovers: () =>
+        set({
+          feelPanelOpen: false,
+          materialPanelOpen: false,
+          variantPanelOpen: false,
+          settingsOpen: false,
+        }),
       showToast: (toastMessage) => set({ toastMessage }),
       clearToast: () => set({ toastMessage: null }),
     }),

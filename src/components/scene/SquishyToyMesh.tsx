@@ -67,6 +67,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const markInteracted = useGameStore((s) => s.markInteracted);
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
+  const setSandCrumbled = useGameStore((s) => s.setSandCrumbled);
   const materialPresetId = useGameStore(
     (s) => s.materialPresets[toyId] ?? DEFAULT_TOY_MATERIAL_PRESET[toyId],
   );
@@ -461,6 +462,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     const compaction =
       materialPresetId === 'kinetic-sand' ? physicsController.stepSandCompaction(dt) : 0;
     sandCompactionLiveRef.current = compaction;
+    setSandCrumbled(materialPresetId === 'kinetic-sand' && compaction >= 0.78);
     const fullyCrumbled = materialPresetId === 'kinetic-sand' && compaction >= 0.94;
     mesh.visible = !fullyCrumbled;
     if (fullyCrumbled && isHoldingRef.current) {

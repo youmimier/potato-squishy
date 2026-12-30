@@ -51,6 +51,7 @@ export const VariantPopover: React.FC = () => {
               onClick={() => {
                 selectVariant(v.id);
                 asmrAudio.playUiChime('switch');
+                setVariantPanelOpen(false);
               }}
             >
               <span

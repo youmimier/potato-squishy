@@ -26,6 +26,8 @@ class AsmrAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  private warmthShelf: BiquadFilterNode | null = null;
+  private crispyInitialized = false;
   /** Dedicated balanced sub-bus for plastic bag crinkle & rub (sits naturally around food SFX, never harsh!) */
   private bagBus: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
@@ -76,6 +78,7 @@ class AsmrAudioEngine {
       warmthShelf.type = 'highshelf';
       warmthShelf.frequency.value = 6800;
       warmthShelf.gain.value = -3.8;
+      this.warmthShelf = warmthShelf;
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.volume;
@@ -87,20 +90,22 @@ class AsmrAudioEngine {
       this.bagBus = this.ctx.createGain();
       this.bagBus.gain.value = 0.48;
 
-      // Subtle cozy miniature-studio room ambience reverb
-      this.reverbNode = this.ctx.createConvolver();
-      this.reverbNode.buffer = this.createRoomImpulse(this.ctx, 0.34, 3.6);
-      this.reverbGain = this.ctx.createGain();
-      this.reverbGain.gain.value = 0.12;
-
       this.sfxBus.connect(warmthShelf);
       this.bagBus.connect(warmthShelf);
-      this.sfxBus.connect(this.reverbNode);
-      this.reverbNode.connect(this.reverbGain);
-      this.reverbGain.connect(warmthShelf);
 
-      // Initialize V2.4 pre-baked sugar-crust & fragment acoustic engine into the same warm master chain
-      this.crispyEngine.init(this.ctx, warmthShelf);
+      // Defer optional room convolution impulse slightly so the player's very first tap has zero audio hitch!
+      const ctxRef = this.ctx;
+      const sfxBusRef = this.sfxBus;
+      window.setTimeout(() => {
+        if (this.ctx !== ctxRef || this.reverbNode) return;
+        this.reverbNode = ctxRef.createConvolver();
+        this.reverbNode.buffer = this.createRoomImpulse(ctxRef, 0.34, 3.6);
+        this.reverbGain = ctxRef.createGain();
+        this.reverbGain.gain.value = 0.12;
+        sfxBusRef.connect(this.reverbNode);
+        this.reverbNode.connect(this.reverbGain);
+        this.reverbGain.connect(warmthShelf);
+      }, 120);
 
       warmthShelf.connect(compressor);
       compressor.connect(this.masterGain);
@@ -397,14 +402,23 @@ class AsmrAudioEngine {
   /* V2.4 Physically-Bound Candied Sugar-Shell & Fragment Audio API     */
   /* ------------------------------------------------------------------ */
 
+  private ensureCrispyReady(): boolean {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.warmthShelf) return false;
+    if (!this.crispyInitialized) {
+      this.crispyEngine.init(ctx, this.warmthShelf);
+      this.crispyInitialized = true;
+    }
+    return true;
+  }
+
   /**
    * 1. 糖壳初次破裂 / 裂纹形成:
    * Dry, crisp, short finger-pressed hard-sugar crack with warm low-mid body (NEVER glass shatter!).
    */
   public playCrustCrack(intensity = 0.7, bagged = true): void {
     if (!this.canTrigger('crack', 72)) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playInitialCrack(intensity, bagged);
   }
 
@@ -412,8 +426,7 @@ class AsmrAudioEngine {
    * 主糖壳断裂 (single authentic break transient — cascading sounds come from real falling/colliding shards!).
    */
   public playCrustShatter(bagged = true): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playMainShellBreak(bagged);
   }
 
@@ -422,8 +435,7 @@ class AsmrAudioEngine {
    */
   public playLargeFragmentDetach(fragmentSize: number, bagged = true, fragmentId?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playLargeFragmentDetach(fragmentSize, bagged, fragmentId);
   }
 
@@ -432,8 +444,7 @@ class AsmrAudioEngine {
    */
   public playFragmentCollision(ev: FragmentCollisionEvent): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playFragmentCollision(ev);
   }
 
@@ -442,8 +453,7 @@ class AsmrAudioEngine {
    */
   public playBagCrumbLanding(velocity: number, density = 0.5, bagged = true): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playBagCrumbLanding(velocity, density, bagged);
   }
 
@@ -466,8 +476,7 @@ class AsmrAudioEngine {
    */
   public playShardCrush(tier: number, intensity = 0.78, bagged = true): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playSecondaryCrush(tier, intensity, bagged);
   }
 
@@ -476,8 +485,7 @@ class AsmrAudioEngine {
    */
   public playShardSweep(speed = 0.5, bagged = true): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playBagCrumbSweep(speed, bagged);
   }
 
