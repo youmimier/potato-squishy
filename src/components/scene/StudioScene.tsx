@@ -81,7 +81,7 @@ const CAMERA_PRESET_POS: Record<'default' | 'closeup' | 'angle', THREE.Vector3> 
 const CAMERA_TARGET = new THREE.Vector3(0, 0.32, 0);
 
 const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }) => {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const currentToyId = useGameStore((s) => s.currentToyId);
   const physics = useGameStore((s) => s.physicsOverrides[s.currentToyId]);
   const crustPhase = useGameStore((s) => s.crustPhase);
@@ -99,11 +99,29 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const cameraLerpGoalRef = useRef<THREE.Vector3 | null>(null);
 
+  // Adapt camera framing cleanly for portrait phones so the full sweet potato & square bag fit with margins!
+  const aspect = size.width / Math.max(1, size.height);
+  const portraitScale = aspect < 1.0 ? Math.min(2.25, Math.max(1.0, 1.05 / aspect)) : 1.0;
+
+  useEffect(() => {
+    const base = CAMERA_PRESET_POS.default;
+    const offset = base.clone().sub(CAMERA_TARGET).multiplyScalar(portraitScale);
+    camera.position.copy(CAMERA_TARGET).add(offset);
+    camera.lookAt(CAMERA_TARGET);
+    if (controlsRef.current) {
+      controlsRef.current.target.copy(CAMERA_TARGET);
+      controlsRef.current.update();
+    }
+  }, [camera, portraitScale]);
+
   // Smoothly animate camera when Dev Inspector switches preset (and yield immediately on manual orbit)
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    cameraLerpGoalRef.current = CAMERA_PRESET_POS[cameraPreset].clone();
-  }, [cameraPreset]);
+    const base = CAMERA_PRESET_POS[cameraPreset];
+    cameraLerpGoalRef.current = CAMERA_TARGET.clone().add(
+      base.clone().sub(CAMERA_TARGET).multiplyScalar(portraitScale),
+    );
+  }, [cameraPreset, portraitScale]);
 
   // Shared real-time communication channels between active FoodModel / CrispyCrustLayer and PackageWrapper
   const pouchBridgeRef = useRef(createPouchTouchBridge());
@@ -291,7 +309,7 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         zoomSpeed={0.72}
         target={[0, 0.32, 0]}
         minDistance={1.52}
-        maxDistance={4.8}
+        maxDistance={Math.max(4.8, 4.8 * portraitScale)}
         minPolarAngle={0.24}
         maxPolarAngle={Math.PI / 2 - 0.14}
         onStart={() => {

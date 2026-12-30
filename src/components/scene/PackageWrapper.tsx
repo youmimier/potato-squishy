@@ -79,15 +79,15 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#0E1012'),
       normalMap: filmMaps.normalMap,
-      normalScale: new THREE.Vector2(1.0, 1.0),
+      normalScale: new THREE.Vector2(0.72, 0.72),
       roughnessMap: filmMaps.roughnessMap,
-      roughness: 0.16,
+      roughness: 0.18,
       metalness: 0.0,
       ior: 1.48,
-      reflectivity: 1.0,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 2.45,
+      reflectivity: 0.95,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.11,
+      envMapIntensity: 2.15,
       transparent: true,
       opacity: 1.0,
       depthWrite: false,
@@ -112,18 +112,18 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
           float seal = texture2D(uSealMask, vNormalMapUv).r;
 
           float specLum = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
-          float crispGlint = smoothstep(0.20, 0.80, specLum);
+          float crispGlint = smoothstep(0.18, 0.94, specLum);
 
           // Delicate view-angle-dependent OPP thin-film optical tint (subtle cool-to-warm grazing sheen!)
           vec3 grazingShift = mix(vec3(0.955, 0.962, 0.975), vec3(0.985, 0.965, 0.942), smoothstep(0.18, 0.85, fresnel));
           vec3 sealTint = vec3(0.988, 0.978, 0.96);
-          vec3 outRgb = mix(grazingShift, vec3(1.0), crispGlint);
+          vec3 outRgb = mix(grazingShift, vec3(1.0), crispGlint * 0.88);
           outRgb = mix(outRgb, sealTint, seal * 0.48);
 
-          float edgeHairline = smoothstep(0.76, 0.98, fresnel) * 0.068;
+          float edgeHairline = smoothstep(0.78, 0.98, fresnel) * 0.06;
           outRgb *= (1.0 - edgeHairline);
 
-          float filmAlpha = clamp(0.028 + fresnel * 0.36 + crispGlint * 0.60 + seal * 0.20, 0.022, 0.78);
+          float filmAlpha = clamp(0.025 + fresnel * 0.32 + crispGlint * 0.46 + seal * 0.20, 0.02, 0.68);
           gl_FragColor = vec4(outRgb, filmAlpha * uOpacityScale);
         }
         #include <dithering_fragment>

@@ -371,28 +371,42 @@ export function createRealisticSweetPotatoPBRMaps(): SweetPotatoPBRMaps {
         1.0,
       );
 
-      // Inside the open oven-baked split: glowing moist fibrous golden-orange sweet potato flesh!
+      // Inside the open oven-baked split: glowing moist fibrous golden-orange sweet potato flesh
+      // with deep caramelized amber cavity shading & glistening honey highlights!
       if (split.fleshMask > 0.01) {
         const fm = split.fleshMask;
-        const fleshFiber = fbm3(ux * 6.5 + 1.2, uy * 20.0 - 4.1, uz * 20.0 + 3.7);
-        const fleshMottle = fbm3(ux * 14.0 - 2.3, uy * 14.0 + 5.2, uz * 14.0);
-        const syrupGlaze = THREE.MathUtils.smoothstep(fleshMottle, 0.52, 0.85);
+        const fleshFiber = fbm3(ux * 5.2 + 1.2, uy * 24.0 - 4.1, uz * 24.0 + 3.7);
+        const fineStrand = fbm3(ux * 18.0 - 1.5, uy * 36.0 + 2.2, uz * 36.0);
+        const fleshMottle = fbm3(ux * 12.0 - 2.3, uy * 12.0 + 5.2, uz * 12.0);
+        const syrupGlaze = THREE.MathUtils.smoothstep(fleshMottle, 0.48, 0.84);
+        // Deep caramelized honey-amber walls near the jagged skin lip -> bright luminous golden flesh core
+        const wallDepth = 1 - THREE.MathUtils.smoothstep(split.cavityDepth, 0.18, 0.72);
 
-        // Rich luminous golden-orange roasted sweet potato flesh (#F89E14 -> #FFCA36)
-        const fr = 244 + (fleshFiber - 0.5) * 26 + syrupGlaze * 10;
-        const fg = 158 + (fleshFiber - 0.5) * 40 + syrupGlaze * 28;
-        const fb = 20 + (fleshMottle - 0.5) * 16 + syrupGlaze * 14;
+        const fr = 246 + (fleshFiber - 0.5) * 28 + syrupGlaze * 9 - wallDepth * 28;
+        const fg = 152 + (fleshFiber - 0.5) * 48 + (fineStrand - 0.5) * 22 + syrupGlaze * 24 - wallDepth * 44;
+        const fb = 16 + (fleshMottle - 0.5) * 14 + syrupGlaze * 10 - wallDepth * 8;
 
         r = r * (1 - fm) + fr * fm;
         g = g * (1 - fm) + fg * fm;
         b = b * (1 - fm) + fb * fm;
 
-        const fleshH = 0.44 + (fleshFiber - 0.5) * 0.34 + (fleshMottle - 0.5) * 0.2;
+        const fleshH = 0.42 + (fleshFiber - 0.5) * 0.4 + (fineStrand - 0.5) * 0.22;
         heightVal = heightVal * (1 - fm) + fleshH * fm;
-        // Moist glistening baked honey flesh vs dry matte skin!
-        const fleshRough = THREE.MathUtils.clamp(0.36 - syrupGlaze * 0.18, 0.16, 0.48);
+        // Moist glistening baked honey flesh vs dry matte papery skin!
+        const fleshRough = THREE.MathUtils.clamp(0.4 - syrupGlaze * 0.2 + wallDepth * 0.08, 0.18, 0.52);
         roughVal = roughVal * (1 - fm) + fleshRough * fm;
-        aoVal = aoVal * (1 - fm) + (0.76 + (fleshFiber - 0.5) * 0.24) * fm;
+        aoVal = aoVal * (1 - fm) + (0.72 + (fleshFiber - 0.5) * 0.26 - wallDepth * 0.18) * fm;
+      } else {
+        // Subtle glistening caramelized honey-oil ooze streaks weeping down skin flanks near the split!
+        const oozeNoise = fbm3(ux * 9.0 + 2.4, uy * 4.5 - 1.2, uz * 9.0 + 3.1);
+        const nearFrontFlank = THREE.MathUtils.smoothstep(uz, 0.15, 0.75) * THREE.MathUtils.smoothstep(uy, -0.35, 0.65);
+        const syrupStreak = THREE.MathUtils.smoothstep(oozeNoise, 0.66, 0.84) * nearFrontFlank * 0.75;
+        if (syrupStreak > 0.02) {
+          r = r * (1 - syrupStreak * 0.42) + 128 * syrupStreak * 0.42;
+          g = g * (1 - syrupStreak * 0.48) + 46 * syrupStreak * 0.48;
+          b = b * (1 - syrupStreak * 0.55) + 12 * syrupStreak * 0.55;
+          roughVal = roughVal * (1 - syrupStreak * 0.78) + 0.16 * syrupStreak * 0.78;
+        }
       }
 
       const idx = y * size + x;

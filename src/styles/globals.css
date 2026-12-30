@@ -465,11 +465,11 @@ body,
 }
 
 .material-card-btn.is-active {
-  background: #fffdf9;
-  border-color: rgba(217, 149, 101, 0.62);
+  background: rgba(244, 226, 184, 0.44);
+  border: 1.5px solid rgba(217, 149, 101, 0.85);
   box-shadow:
-    0 4px 14px rgba(139, 92, 67, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 4px 14px rgba(139, 92, 67, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .material-card-dot {
@@ -1856,18 +1856,36 @@ body,
 
   .control-bar {
     gap: 2px;
-    padding: 4px 5px;
+    padding: 4px 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    justify-content: flex-start;
+  }
+
+  .control-bar::-webkit-scrollbar {
+    display: none;
   }
 
   .seg-btn {
     padding: 0 10px;
     font-size: 11.5px;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .dock-action-btn {
-    padding: 0 7px;
+    padding: 0 9px;
     gap: 4px;
     font-size: 11px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .material-popover {
+    width: calc(100vw - 24px);
+    max-height: 58dvh;
+    overflow-y: auto;
   }
 
   .cabinet-header {

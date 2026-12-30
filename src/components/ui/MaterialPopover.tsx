@@ -23,6 +23,7 @@ export const MaterialPopover: React.FC = () => {
   const selectMaterialPreset = useGameStore((s) => s.selectMaterialPreset);
   const resetCurrentPhysics = useGameStore((s) => s.resetCurrentPhysics);
   const setMaterialPanelOpen = useGameStore((s) => s.setMaterialPanelOpen);
+  const showToast = useGameStore((s) => s.showToast);
 
   if (!materialPanelOpen) return null;
 
@@ -60,6 +61,12 @@ export const MaterialPopover: React.FC = () => {
               onClick={() => {
                 selectMaterialPreset(preset.materialId);
                 asmrAudio.playUiChime('switch');
+                setMaterialPanelOpen(false);
+                showToast(
+                  preset.materialId === 'kinetic-sand'
+                    ? '已切换「动力流沙」· 按压揉搓可压成沙堆'
+                    : `已切换材质「${preset.name}」`,
+                );
               }}
             >
               <span

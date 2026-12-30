@@ -515,7 +515,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
             });
           }
         } else if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-shape']) {
-          if (lp.y > 1.0) {
+          if (lp.y > 0.42) {
             triggerSecret('pyc-shape', {
               kind: 'bubble',
               origin: lp.clone(),
@@ -575,13 +575,13 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       const now = performance.now();
       const soundMat = activePreset.audioProfile.kind;
 
-      if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 120) {
+      if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 110) {
         lastSandEmitMsRef.current = now;
-        sandCollapseRef.current = Math.min(0.62, sandCollapseRef.current + 0.045);
+        sandCollapseRef.current = Math.min(0.68, sandCollapseRef.current + 0.055);
         sandBurstQueueRef.current.push({
-          localPoint: localHitPointRef.current.clone(),
+          localPoint: localHitPointRef.current.clone().multiply(new THREE.Vector3(sandScaleXZ, sandScaleY, sandScaleXZ)),
           localNormal: localHitNormalRef.current.clone(),
-          amount: 14,
+          amount: 24,
         });
       }
 
@@ -678,7 +678,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     // Base toy-authentic maps & normal scale
     const baseNormal =
       toyId === 'roasted-sweet-potato'
-        ? 0.62
+        ? 0.86
         : toyId === 'crispy-sweet-potato'
           ? 0.88
           : toyId === 'purple-yam-cream'
@@ -696,14 +696,14 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
           vertexColors: true,
           map: textures.map,
           normalMap: textures.normalMap,
-          normalScale: new THREE.Vector2(0.62, 0.62),
+          normalScale: new THREE.Vector2(0.86, 0.86),
           roughness: 0.94,
           roughnessMap: textures.roughnessMap,
           aoMap: textures.aoMap,
           aoMapIntensity: 0.45,
           metalness: 0.0,
-          clearcoat: 0.11,
-          clearcoatRoughness: 0.48,
+          clearcoat: 0.12,
+          clearcoatRoughness: 0.46,
         };
       }
       if (toyId === 'crispy-sweet-potato') {
@@ -780,38 +780,54 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   }, [textures, toyId, activePreset, isCustomPreset, variant]);
 
   return (
-    <group ref={groupRef}>
-      <mesh
-        ref={meshRef}
-        geometry={geometry}
-        castShadow
-        receiveShadow
-        onPointerDown={handlePointerDown}
-      >
-        <meshPhysicalMaterial key={`${toyId}-${materialPresetId}`} {...materialProps} />
-      </mesh>
-
-      {/* Glossy viscous slime stretch tether filament (only visible when dragging in `stretchy-slime` mode!) */}
-      <mesh ref={slimeStrandRef} visible={false} raycast={() => null} renderOrder={6}>
-        <cylinderGeometry args={[0.24, 0.72, 1, 14]} />
-        <meshPhysicalMaterial
-          color={variant.palette.primary}
-          roughness={0.07}
-          clearcoat={1.0}
-          clearcoatRoughness={0.03}
-          transparent
-          opacity={0.58}
-        />
-      </mesh>
-
-      {/* Dev-only Soft-Body Deformation Wireframe Inspector (never ships to production!) */}
-      {import.meta.env.DEV && deformInspect && (
-        <mesh geometry={geometry} raycast={() => null} renderOrder={18}>
-          <meshBasicMaterial color="#EA580C" wireframe transparent opacity={0.45} depthWrite={false} />
+    <>
+      <group ref={groupRef}>
+        <mesh
+          ref={meshRef}
+          geometry={geometry}
+          castShadow
+          receiveShadow
+          onPointerDown={handlePointerDown}
+        >
+          <meshPhysicalMaterial key={`${toyId}-${materialPresetId}`} {...materialProps} />
         </mesh>
-      )}
 
-      {/* Crushable Kinetic Sand Particle Layer (`动力流沙 · 可压成沙`) strictly inside the bag! */}
+        {/* Glossy viscous slime stretch tether filament (only visible when dragging in `stretchy-slime` mode!) */}
+        <mesh ref={slimeStrandRef} visible={false} raycast={() => null} renderOrder={6}>
+          <cylinderGeometry args={[0.24, 0.72, 1, 14]} />
+          <meshPhysicalMaterial
+            color={variant.palette.primary}
+            roughness={0.07}
+            clearcoat={1.0}
+            clearcoatRoughness={0.03}
+            transparent
+            opacity={0.58}
+          />
+        </mesh>
+
+        {/* Dev-only Soft-Body Deformation Wireframe Inspector (never ships to production!) */}
+        {import.meta.env.DEV && deformInspect && (
+          <mesh geometry={geometry} raycast={() => null} renderOrder={18}>
+            <meshBasicMaterial color="#EA580C" wireframe transparent opacity={0.45} depthWrite={false} />
+          </mesh>
+        )}
+
+        {/* Subtle realistic botanical mint garnish ONLY on chilled White Peach Jelly */}
+        {toyId === 'peach-jelly' && <RealisticMintGarnish deformer={deformer} />}
+
+        {/* V2 秘密揭示物：剥开的薯肉 / 流心蜜 / 切面 */}
+        <SecretReveals
+          toyId={toyId}
+          deformer={deformer}
+          discovered={discoveredSecrets}
+          cutActive={cutActive}
+        />
+
+        {/* Physics-driven real-time tactile vapor / honey / condensation FX */}
+        <SurpriseParticleSystem burstQueueRef={burstQueueRef} />
+      </group>
+
+      {/* Crushable Kinetic Sand Particle Layer (`动力流沙 · 可压成沙`) mounted outside groupRef scale so grains stay crisp 1:1! */}
       <KineticSandLayer
         active={materialPresetId === 'kinetic-sand'}
         bagged={bagged}
@@ -821,21 +837,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         burstQueueRef={sandBurstQueueRef}
         surfaceFieldRef={surfaceFieldRef}
       />
-
-      {/* Subtle realistic botanical mint garnish ONLY on chilled White Peach Jelly */}
-      {toyId === 'peach-jelly' && <RealisticMintGarnish deformer={deformer} />}
-
-      {/* V2 秘密揭示物：剥开的薯肉 / 流心蜜 / 切面 / 奶油花 */}
-      <SecretReveals
-        toyId={toyId}
-        deformer={deformer}
-        discovered={discoveredSecrets}
-        cutActive={cutActive}
-      />
-
-      {/* Physics-driven real-time tactile vapor / honey / condensation FX */}
-      <SurpriseParticleSystem burstQueueRef={burstQueueRef} />
-    </group>
+    </>
   );
 };
 

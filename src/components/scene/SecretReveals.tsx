@@ -76,7 +76,8 @@ const CutPlane: React.FC<{
   );
 
   return (
-    <group ref={growRef} position={[0, 0.42, 0.66]}>
+    <group ref={growRef} position={[0, 0.34, 0.46]}>
+      <group scale={0.62}>
       {isPurple ? (
         <>
           <mesh>
@@ -130,6 +131,7 @@ const CutPlane: React.FC<{
             ))}
         </>
       )}
+      </group>
     </group>
   );
 };

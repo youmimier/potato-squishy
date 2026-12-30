@@ -203,6 +203,9 @@ export const useGameStore = create<GameState>()(
             packageState: 'SEALED',
             resetSignal: state.resetSignal + 1,
             cabinetOpen: false,
+            feelPanelOpen: false,
+            materialPanelOpen: false,
+            variantPanelOpen: false,
             lastSecretDiscovery: null,
             triedVariants: state.triedVariants[key]
               ? state.triedVariants

@@ -29,10 +29,10 @@ interface KineticSandLayerProps {
   surfaceFieldRef?: React.MutableRefObject<SweetPotatoSurfaceField>;
 }
 
-const MAX_SAND_GRAINS = 260;
-const BAG_FLOOR_Y = 0.02;
-const BAG_INNER_HALF_X = 1.0;
-const BAG_INNER_HALF_Z = 0.95;
+const MAX_SAND_GRAINS = 460;
+const BAG_FLOOR_Y = 0.018;
+const BAG_INNER_HALF_X = 0.98;
+const BAG_INNER_HALF_Z = 0.92;
 
 /**
  * Real Crushable Kinetic Sand Particle Layer (`动力流沙 · 可压成沙`):
@@ -61,14 +61,14 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
   const sinRot = Math.sin(potatoRotY);
 
   const grainGeo = useMemo(() => {
-    const geo = new THREE.DodecahedronGeometry(0.028, 0);
+    const geo = new THREE.DodecahedronGeometry(0.018, 0);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
       const z = pos.getZ(i);
-      const j = 0.78 + ((i * 29) % 100) * 0.0045;
-      pos.setXYZ(i, x * j * 1.1, y * j * 0.78, z * j);
+      const j = 0.8 + ((i * 29) % 100) * 0.004;
+      pos.setXYZ(i, x * j * 1.08, y * j * 0.82, z * j);
     }
     geo.computeVertexNormals();
     return geo;
@@ -121,27 +121,27 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
       const bursts = burstQueueRef.current.splice(0, burstQueueRef.current.length);
       for (const b of bursts) {
         for (let i = 0; i < b.amount; i++) {
-          const spread = 0.22;
+          const angle = Math.random() * Math.PI * 2;
+          const radialOffset = 0.08 + Math.random() * 0.24;
           const pos = b.localPoint.clone().add(
             new THREE.Vector3(
-              (Math.random() - 0.5) * spread,
-              0.02 + Math.random() * 0.08,
-              (Math.random() - 0.5) * spread,
+              Math.cos(angle) * radialOffset,
+              0.01 + Math.random() * 0.07,
+              Math.sin(angle) * radialOffset,
             ),
           );
-          const angle = Math.random() * Math.PI * 2;
-          const spd = 0.25 + Math.random() * 0.65;
+          const spd = 0.36 + Math.random() * 0.88;
           const vel = new THREE.Vector3(
-            Math.cos(angle) * spd + b.localNormal.x * 0.25,
-            0.12 + Math.random() * 0.35,
-            Math.sin(angle) * spd + b.localNormal.z * 0.25,
+            Math.cos(angle) * spd + b.localNormal.x * 0.28,
+            0.15 + Math.random() * 0.42,
+            Math.sin(angle) * spd + b.localNormal.z * 0.28,
           );
-          const s = 0.65 + Math.random() * 1.15;
+          const s = 0.6 + Math.random() * 1.15;
           grainsRef.current.push({
             pos,
             vel,
             rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6),
-            scale: new THREE.Vector3(s, s * 0.72, s * (0.8 + Math.random() * 0.35)),
+            scale: new THREE.Vector3(s, s * 0.78, s * (0.82 + Math.random() * 0.32)),
             color: palette[Math.floor(Math.random() * palette.length)],
             settled: false,
           });
@@ -234,7 +234,7 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
       raycast={() => null}
       renderOrder={5}
     >
-      <meshStandardMaterial color="#FFFFFF" roughness={0.94} metalness={0.02} />
+      <meshStandardMaterial color="#FFFFFF" roughness={0.88} metalness={0.05} />
     </instancedMesh>
   );
 };
