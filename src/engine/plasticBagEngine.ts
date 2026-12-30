@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BagInteractionProfile } from '../data/materialPresets';
 
 function hash2(x: number, y: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -58,7 +59,9 @@ export class SweetPotatoSurfaceField {
    */
   public updateFromMesh(mesh: THREE.Mesh, secondaryMesh?: THREE.Mesh | null): void {
     this.rawTopY.fill(0);
-    this.splatMesh(mesh);
+    if (mesh && mesh.visible) {
+      this.splatMesh(mesh);
+    }
     if (secondaryMesh && secondaryMesh.visible) {
       this.splatMesh(secondaryMesh);
     }
@@ -424,7 +427,8 @@ export class PlasticBagDeformer {
   }
 
   /**
-   * Advances FrontFilm thin-film physics strictly draped over the active toy's live surface heightfield.
+   * Advances FrontFilm thin-film physics strictly draped over the active toy's live surface heightfield,
+   * coupled subtly with the active material's BagInteractionProfile without overriding bag tension/damping.
    */
   public step(
     dt: number,
@@ -433,11 +437,13 @@ export class PlasticBagDeformer {
     touchPoint: THREE.Vector3,
     laggedDrag: THREE.Vector3,
     holdTime: number,
+    bagInteraction?: BagInteractionProfile,
+    extraSandMoundHeight = 0,
   ): void {
     if (surfaceField.version === 0) return;
 
     const fieldChanged = surfaceField.version !== this.lastFieldVersion;
-    if (this.isSleeping && !touchActive && !fieldChanged) return;
+    if (this.isSleeping && !touchActive && !fieldChanged && extraSandMoundHeight < 0.002) return;
     this.isSleeping = false;
     this.lastFieldVersion = surfaceField.version;
 
@@ -445,10 +451,22 @@ export class PlasticBagDeformer {
     const posAttr = this.frontGeometry.attributes.position as THREE.BufferAttribute;
     const posArr = posAttr.array as Float32Array;
 
+    // Base independent bag tension, friction & damping (NEVER overridden by material!)
     const filmStiff = 88;
     const filmDamp = 13.5;
-    const indentStiff = 54;
-    const indentDamp = 9.8;
+
+    // Subtle material-to-film coupling modifiers (V2.5 Section 6)
+    const followRate = bagInteraction?.filmFollowRate ?? 14.0;
+    const recoveryBoost = bagInteraction?.filmRecoveryBoost ?? 1.0;
+    const phaseLag = bagInteraction?.filmPhaseLag ?? 0.1;
+    const wrinkleScale = bagInteraction?.filmWrinkleScale ?? 1.0;
+    const dragCoupling = bagInteraction?.filmDragCoupling ?? 0.56;
+    const bulgeLift = bagInteraction?.bulgeLiftScale ?? 1.0;
+    const minPad = bagInteraction?.containPadding ?? 0.016;
+
+    // Indent spring adjusts subtly so slow-foam's bag rebounds faster than foam while jelly shows a light phase lag!
+    const indentStiff = 54 * recoveryBoost;
+    const indentDamp = 9.8 * (1 - phaseLag * 0.28);
 
     const dragMag = Math.hypot(laggedDrag.x, laggedDrag.z);
     const pressCurve = touchActive ? 1 - Math.exp(-(holdTime + 0.06) * 4.0) : 0;
@@ -464,24 +482,37 @@ export class PlasticBagDeformer {
       const contactMask = THREE.MathUtils.smoothstep(hardY, 0.04, 0.34);
 
       const seamY = 0.021 + this.cornerCurl[i] + this.sealRipple[i];
-      const drapedSurface = Math.max(hardY + 0.018, drapeY + 0.024 * cMask);
+      const distC = Math.hypot(bx, bz);
+
+      // Gentle upward tenting from piled kinetic sand or displaced whipped cream inside the chamber
+      const sandTent =
+        extraSandMoundHeight > 0.002
+          ? Math.max(0, 1 - distC / 0.92) * extraSandMoundHeight * bulgeLift * 0.85 * cMask
+          : 0;
+      const drapedSurface = Math.max(
+        hardY + minPad + 0.002,
+        drapeY + (0.022 * bulgeLift + sandTent) * cMask,
+      );
 
       // Wrinkle Family A: Radial tension flutes, contact-zone hug crease & slender organic diagonal film creases
       const ang = Math.atan2(bz, bx);
-      const distC = Math.hypot(bx, bz);
       const tensionZone =
         cMask * (1 - contactMask * 0.65) * THREE.MathUtils.smoothstep(distC, 0.16, 0.58);
-      // Subtle contact-perimeter micro-indentation rim where the film hugs the food's edge
       const contactRim = contactMask * (1 - contactMask) * 4.0 * cMask;
       const contactCrease =
-        -0.011 * contactRim +
-        Math.sin(ang * 14 + this.slackNoise[i] * 26) * 0.006 * contactRim;
+        (-0.011 * contactRim +
+          Math.sin(ang * 14 + this.slackNoise[i] * 26) * 0.006 * contactRim) *
+        wrinkleScale;
       const tensionWrinkle =
         (Math.sin(ang * 10 + distC * 2.8 + this.slackNoise[i] * 32) * 0.015 +
           Math.cos(ang * 15 - distC * 3.8) * 0.008) *
-        tensionZone;
+        tensionZone *
+        (0.75 + wrinkleScale * 0.25);
       const topFilmCrease =
-        Math.sin(bx * 4.6 - bz * 3.9 + this.slackNoise[i] * 18) * 0.007 * contactMask;
+        Math.sin(bx * 4.6 - bz * 3.9 + this.slackNoise[i] * 18) *
+        0.007 *
+        contactMask *
+        wrinkleScale;
 
       const slackPart = this.slackNoise[i] * (1 - contactMask * 0.78);
       let targetY =
@@ -500,9 +531,8 @@ export class PlasticBagDeformer {
         if (d2 < pressRad * pressRad * 5.6) {
           const d = Math.sqrt(d2);
           const wPress = Math.exp(-d2 / (2 * pressRad * pressRad * 0.28)) * cMask;
-          // Continuous 3-tier indentation depth: light tap -> gentle dimple, medium -> clear press, heavy -> deep fold!
           const desiredIndent = -(0.075 + 0.135 * pressCurve) * wPress;
-          this.indentY[i] += (desiredIndent - this.indentY[i]) * Math.min(1, h * 15);
+          this.indentY[i] += (desiredIndent - this.indentY[i]) * Math.min(1, h * followRate);
           this.indentVelY[i] *= 0.74;
 
           if (d > 0.07 && d < pressRad * 2.25) {
@@ -514,12 +544,15 @@ export class PlasticBagDeformer {
                 Math.cos(fAng * 14 - d * 6.5) * 0.007 * dragShear) *
               ringW *
               (0.35 + 0.65 * pressCurve) *
+              wrinkleScale *
               cMask;
           }
 
           const dragW = Math.exp(-d2 / (2 * pressRad * pressRad * 0.68)) * cMask;
-          this.dragOffX[i] += (laggedDrag.x * 0.56 * dragW - this.dragOffX[i]) * Math.min(1, h * 9.5);
-          this.dragOffZ[i] += (laggedDrag.z * 0.56 * dragW - this.dragOffZ[i]) * Math.min(1, h * 9.5);
+          this.dragOffX[i] +=
+            (laggedDrag.x * dragCoupling * dragW - this.dragOffX[i]) * Math.min(1, h * 9.5);
+          this.dragOffZ[i] +=
+            (laggedDrag.z * dragCoupling * dragW - this.dragOffZ[i]) * Math.min(1, h * 9.5);
         }
       } else {
         const aInd = -indentStiff * this.indentY[i] - indentDamp * this.indentVelY[i];
@@ -534,9 +567,9 @@ export class PlasticBagDeformer {
       const desiredZ = bz + this.dragOffZ[i];
       let desiredY = targetY + this.indentY[i];
 
-      // Strict anti-clipping guarantee against ANY toy inside!
+      // Strict anti-clipping guarantee against ANY toy & material inside!
       if (hardY > 0.015) {
-        const minClearY = hardY + 0.016;
+        const minClearY = hardY + minPad;
         if (desiredY < minClearY) {
           desiredY = minClearY;
           if (this.indentY[i] < 0) this.indentY[i] *= 0.55;
@@ -560,8 +593,8 @@ export class PlasticBagDeformer {
         this.curY[i] += this.velY[i] * h;
         this.curZ[i] += this.velZ[i] * h;
 
-        if (hardY > 0.015 && this.curY[i] < hardY + 0.014) {
-          this.curY[i] = hardY + 0.014;
+        if (hardY > 0.015 && this.curY[i] < hardY + minPad - 0.002) {
+          this.curY[i] = hardY + minPad - 0.002;
           if (this.velY[i] < 0) this.velY[i] = 0;
         }
         if (this.curY[i] < 0.012) {

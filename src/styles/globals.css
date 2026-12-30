@@ -427,21 +427,23 @@ body,
 
 /* Dedicated Standalone Material Popover (8 rich materials!) */
 .material-popover {
-  width: min(410px, calc(100vw - 24px));
+  width: min(416px, calc(100vw - 24px));
+  padding: 11px 13px;
+  gap: 7px;
 }
 
 .material-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 5px;
 }
 
 .material-card-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 9px;
-  border-radius: 14px;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 12px;
   border: 1px solid var(--border-soft);
   background: rgba(255, 255, 255, 0.68);
   color: var(--caramel-deep);
@@ -516,6 +518,233 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Textured Material Preview Swatches (V2.5 Section 8.1) */
+.material-card-dot {
+  position: relative;
+  overflow: hidden;
+}
+
+.material-card-dot.swatch-pores::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(55, 28, 12, 0.34) 1px, transparent 1.2px);
+  background-size: 5px 5px;
+}
+
+.material-card-dot.swatch-jelly::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  width: 9px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  transform: rotate(-24deg);
+}
+
+.material-card-dot.swatch-slime::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.72) 8%, transparent 38%, rgba(255, 255, 255, 0.44) 68%, transparent 86%);
+}
+
+.material-card-dot.swatch-powder::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.8) 0.9px, transparent 1.1px);
+  background-size: 4px 4px;
+}
+
+.material-card-dot.swatch-cream::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    -35deg,
+    rgba(255, 255, 255, 0.38) 0px,
+    rgba(255, 255, 255, 0.38) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+}
+
+.material-card-dot.swatch-sand::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(104, 62, 22, 0.46) 1px, transparent 1.3px),
+    radial-gradient(rgba(255, 245, 222, 0.65) 0.8px, transparent 1.2px);
+  background-size: 4px 4px, 5px 5px;
+  background-position: 0 0, 2px 2px;
+}
+
+.material-card-dot.swatch-crystal::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.9) 0 2.5px, transparent 3px),
+    radial-gradient(circle at 68% 62%, rgba(255, 255, 255, 0.72) 0 1.8px, transparent 2.4px),
+    linear-gradient(140deg, rgba(255, 255, 255, 0.55), transparent 55%);
+}
+
+.material-card-dot.swatch-mousse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.82), transparent 62%);
+}
+
+/* Material Lab Detail Block (V2.5 Section 8.2 & 8.3) */
+.material-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: rgba(255, 253, 248, 0.74);
+  border: 1px solid rgba(139, 92, 67, 0.12);
+}
+
+.material-detail-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.material-metric-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.material-metric-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--caramel-brown);
+}
+
+.material-metric-val {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--potato-orange);
+  white-space: nowrap;
+}
+
+.material-metric-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(139, 92, 67, 0.13);
+  overflow: hidden;
+}
+
+.material-metric-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e59c57, #c86a2f);
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.material-trait-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(139, 92, 67, 0.14);
+}
+
+.material-trait-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.material-trait-icon {
+  color: var(--potato-orange);
+  flex-shrink: 0;
+}
+
+.material-trait-label {
+  font-weight: 700;
+  color: var(--caramel-deep);
+  flex-shrink: 0;
+}
+
+.material-trait-text {
+  color: var(--caramel-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.material-tip-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(244, 224, 184, 0.42);
+  border: 1px solid rgba(217, 149, 101, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  color: #7c441c;
+}
+
+.material-tip-icon {
+  color: #d67e32;
+  flex-shrink: 0;
+}
+
+.material-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.material-footer-actions .reset-feel-btn {
+  flex: 1;
+}
+
+.material-try-btn {
+  padding: 9px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(200, 106, 47, 0.35);
+  background: linear-gradient(135deg, #e7964d, #cf7032);
+  color: #fffdf9;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.material-try-btn:hover {
+  filter: brightness(1.04);
+}
+
+.material-try-btn:active {
+  transform: scale(0.97);
+}
+
+.material-live-tip {
+  gap: 6px;
+  color: #7a441e;
+  border-color: rgba(217, 149, 101, 0.36);
+  background: rgba(255, 249, 240, 0.86);
 }
 
 .slider-row {

@@ -11,7 +11,19 @@ export type MaterialKind =
   | 'jelly'
   | 'slime'
   | 'mochi'
-  | 'sand';
+  | 'sand'
+  | 'crystal'
+  | 'mousse';
+
+export type MaterialBehaviorMode =
+  | 'foam'
+  | 'jelly'
+  | 'slime'
+  | 'mochi'
+  | 'cream'
+  | 'sand'
+  | 'crystal'
+  | 'mousse';
 
 export type MaterialPresetId =
   | 'slow-foam'

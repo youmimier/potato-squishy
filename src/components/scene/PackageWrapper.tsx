@@ -8,6 +8,12 @@ import {
 } from '../../engine/plasticBagEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
+import {
+  DEFAULT_TOY_MATERIAL_PRESET,
+  MATERIAL_PRESET_MAP,
+  type BagInteractionProfile,
+} from '../../data/materialPresets';
+import { lerpBagInteractionProfile } from '../../engine/materialPresetRegistry';
 
 export interface PouchTouchBridge {
   active: boolean;
@@ -17,6 +23,8 @@ export interface PouchTouchBridge {
   holdTime: number;
   pulseImpulse: number;
   pulsePoint: THREE.Vector3;
+  /** Live sand mound / cream pile lift reported by active inner material */
+  extraMoundHeight: number;
 }
 
 export function createPouchTouchBridge(): PouchTouchBridge {
@@ -28,6 +36,7 @@ export function createPouchTouchBridge(): PouchTouchBridge {
     holdTime: 0,
     pulseImpulse: 0,
     pulsePoint: new THREE.Vector3(0, 0.5, 0),
+    extraMoundHeight: 0,
   };
 }
 
@@ -60,10 +69,16 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
 }) => {
   const resetSignal = useGameStore((s) => s.resetSignal);
   const currentToyId = useGameStore((s) => s.currentToyId);
+  const activeMaterialId = useGameStore(
+    (s) => s.materialPresets[s.currentToyId] ?? DEFAULT_TOY_MATERIAL_PRESET[s.currentToyId],
+  );
   const bagInspect = useDebugStore((s) => (import.meta.env.DEV ? s.bagInspect : false));
 
   const bagDeformer = useMemo(() => new PlasticBagDeformer(), []);
   const filmMaps = useMemo(() => createPlasticFilmMaps(), []);
+  const liveBagInteractionRef = useRef<BagInteractionProfile>({
+    ...MATERIAL_PRESET_MAP[activeMaterialId].bagInteractionProfile,
+  });
 
   const frontMeshRef = useRef<THREE.Mesh>(null);
   const backMeshRef = useRef<THREE.Mesh>(null);
@@ -300,6 +315,13 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
       laggedDragRef.current.multiplyScalar(Math.exp(-9 * dt));
     }
 
+    const targetProfile = MATERIAL_PRESET_MAP[activeMaterialId].bagInteractionProfile;
+    liveBagInteractionRef.current = lerpBagInteractionProfile(
+      liveBagInteractionRef.current,
+      targetProfile,
+      Math.min(1, dt * 6.5),
+    );
+
     bagDeformer.step(
       dt,
       surfaceFieldRef.current,
@@ -307,6 +329,8 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
       b.worldPoint,
       laggedDragRef.current,
       b.holdTime,
+      liveBagInteractionRef.current,
+      b.extraMoundHeight,
     );
   });
 

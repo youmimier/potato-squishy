@@ -36,7 +36,7 @@ export const TopBar: React.FC = () => {
   );
   const activeTag =
     activePresetId !== DEFAULT_TOY_MATERIAL_PRESET[currentToyId]
-      ? `${MATERIAL_PRESET_MAP[activePresetId].name} · ${MATERIAL_PRESET_MAP[activePresetId].shortTag.split('·')[1]?.trim() ?? ''}`
+      ? `${MATERIAL_PRESET_MAP[activePresetId].name} · ${MATERIAL_PRESET_MAP[activePresetId].uiMeta.shortTag.split('·')[1]?.trim() ?? ''}`
       : toy.materialLabel;
   const record = collection[currentToyId];
   const collectedCount = TOYS.filter((t) => collection[t.id].collected).length;

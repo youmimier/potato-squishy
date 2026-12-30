@@ -6,11 +6,18 @@ import {
   createMicroSurfaceTextures,
   createToyGeometry,
 } from '../../engine/proceduralGeometries';
+import { MaterialVisualController } from '../../engine/materialVisualController';
+import { MaterialPhysicsController } from '../../engine/materialPhysicsController';
+import { prewarmMaterialMicroTextures } from '../../engine/materialMicroTextures';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
 import { TOY_MAP } from '../../data/toys';
-import { DEFAULT_TOY_MATERIAL_PRESET, MATERIAL_PRESET_MAP } from '../../data/materialPresets';
+import {
+  DEFAULT_TOY_MATERIAL_PRESET,
+  MATERIAL_PRESETS,
+  MATERIAL_PRESET_MAP,
+} from '../../data/materialPresets';
 import { SECRET_MAP, getHiddenSecret, getRegularSecrets } from '../../data/secrets';
 import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
 import {
@@ -19,6 +26,7 @@ import {
 } from './TactileSurprises';
 import { SecretReveals } from './SecretReveals';
 import { KineticSandLayer, type SandBurstRequest } from './KineticSandLayer';
+import { MaterialInternalStructure } from './MaterialInternalStructure';
 import type { PouchTouchBridge } from './PackageWrapper';
 import type { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
 import type { ToyId, ToyPhysicsParams } from '../../types/toy';
@@ -61,6 +69,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const markInteracted = useGameStore((s) => s.markInteracted);
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
+  const showToast = useGameStore((s) => s.showToast);
   const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
   const discoverSecret = useGameStore((s) => s.discoverSecret);
   const crustPhase = useGameStore((s) => s.crustPhase);
@@ -74,17 +83,79 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const variant = getVariant(toyId, variantId);
   const activePreset = MATERIAL_PRESET_MAP[materialPresetId];
   const isCustomPreset = materialPresetId !== DEFAULT_TOY_MATERIAL_PRESET[toyId];
-  const slimeStrandRef = useRef<THREE.Mesh>(null);
-  const slimeAnchorPosRef = useRef(new THREE.Vector3());
-  const slimePullTipRef = useRef(new THREE.Vector3());
-  // Crushable Kinetic Sand (`动力流沙 · 可压成沙`) particle queue & progressive sand slump
+
+  // Prewarm all 8 procedural micro-textures during idle time so switching is zero-stutter!
+  useEffect(() => {
+    prewarmMaterialMicroTextures(MATERIAL_PRESETS.map((p) => p.materialId));
+  }, []);
+
+  // Tiered kinetic sand particle queue + live 0..1 collapse & sculptable mound mesh ref
   const sandBurstQueueRef = useRef<SandBurstRequest[]>([]);
-  const sandCollapseRef = useRef(0);
+  const sandPileHeightRef = useRef(0);
+  const sandCompactionLiveRef = useRef(0);
+  const sandMoundMeshRef = useRef<THREE.Mesh | null>(null);
+  const sandFullToastShownRef = useRef(false);
   const lastSandEmitMsRef = useRef(0);
 
   const geometry = useMemo(() => createToyGeometry(toyId, variant), [toyId, variant]);
   const textures = useMemo(() => createMicroSurfaceTextures(toyId, variant), [toyId, variant]);
   const deformer = useMemo(() => new SoftBodyDeformer(geometry, 0.016), [geometry]);
+
+  // Persistent MaterialVisualController (ZERO material remount flicker when switching materials!)
+  const visualController = useMemo(
+    () =>
+      new MaterialVisualController(
+        toyId,
+        textures,
+        MATERIAL_PRESET_MAP[DEFAULT_TOY_MATERIAL_PRESET[toyId]],
+        variant,
+        true,
+      ),
+    [toyId, textures, variant],
+  );
+
+  // Persistent MaterialPhysicsController (smooth parameter lerp, multi-strand slime, sand compaction)
+  const physicsController = useMemo(
+    () => new MaterialPhysicsController(physics),
+    // Recreate only when toy changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toyId],
+  );
+
+  useEffect(() => {
+    return () => {
+      visualController.dispose();
+    };
+  }, [visualController]);
+
+  // Smoothly transition visuals & audio whenever active material preset changes (NO model disappear or flash!)
+  const prevPresetRef = useRef(materialPresetId);
+  const prevResetRef = useRef(resetSignal);
+  useEffect(() => {
+    const isInitial = prevPresetRef.current === materialPresetId;
+    visualController.applyPreset(activePreset, variant, !isCustomPreset, isInitial);
+    asmrAudio.setActiveMaterialProfile(materialPresetId);
+    if (!isInitial) {
+      // Smoothly clear retained cream/sand imprint when switching to another material
+      deformer.clearRetainedShape();
+      physicsController.clearSlimeStrands();
+      physicsController.sandCompaction = 0;
+      sandPileHeightRef.current = 0;
+      if (pouchBridgeRef) {
+        pouchBridgeRef.current.extraMoundHeight = 0;
+      }
+      prevPresetRef.current = materialPresetId;
+    }
+  }, [
+    activePreset,
+    deformer,
+    isCustomPreset,
+    materialPresetId,
+    physicsController,
+    pouchBridgeRef,
+    variant,
+    visualController,
+  ]);
 
   const burstQueueRef = useRef<SurpriseBurstRequest[]>([]);
   const burstSeqRef = useRef(1);
@@ -121,7 +192,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       const isNew = discoverSecret(secretId);
       if (!isNew) return;
 
-      // 发现演出：慢镜头 + 轻震 + 专属音效 + 粒子
       slowMoRef.current = 0.55;
       revealShakeRef.current = 0.55;
       asmrAudio.playSecretReveal(def.kind);
@@ -137,14 +207,12 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         });
       }
 
-      // 切面类秘密：短暂展示切面（戳破爆珠时重新展示切面）
       if (secretId === 'pyc-core' || secretId === 'pj-peel' || secretId === 'pj-core') {
         setCutActive(true);
         if (cutTimerRef.current) window.clearTimeout(cutTimerRef.current);
         cutTimerRef.current = window.setTimeout(() => setCutActive(false), 4200);
       }
 
-      // 摇晃脱模：整颗果冻弹起
       if (secretId === 'pj-shape') {
         asmrAudio.playShake();
         deformer.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 2.6);
@@ -170,20 +238,37 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     };
   }, [geometry, textures]);
 
-  const entranceScaleRef = useRef(0.84);
+  const entranceScaleRef = useRef(0.86);
   useEffect(() => {
-    entranceScaleRef.current = 0.84;
+    const isExplicitReset = resetSignal !== prevResetRef.current;
+    prevResetRef.current = resetSignal;
+
     burstQueueRef.current = [];
     slowMoRef.current = 0;
     hopYRef.current = 0;
     hopVelRef.current = 0;
-    sandCollapseRef.current = 0;
-    sandBurstQueueRef.current = [];
     setCutActive(false);
-    deformer.reset(true);
-  }, [deformer, resetSignal, materialPresetId]);
 
-  // Exciting juicy pop + honey sparkle reveal when crispy shell shatters off!
+    if (isExplicitReset && (materialPresetId === 'kinetic-sand' || materialPresetId === 'whipped-cream')) {
+      // Smooth animated reshape for kinetic sand & whipped cream (Section 4.6D & 4.5D!)
+      deformer.beginSmoothReshape();
+      physicsController.triggerSandReshape();
+      if (materialPresetId === 'kinetic-sand') {
+        asmrAudio.playSandReshape();
+      }
+    } else {
+      entranceScaleRef.current = 0.86;
+      physicsController.sandCompaction = 0;
+      physicsController.clearSlimeStrands();
+      sandCompactionLiveRef.current = 0;
+      sandFullToastShownRef.current = false;
+      sandBurstQueueRef.current = [];
+      sandPileHeightRef.current = 0;
+      if (meshRef.current) meshRef.current.visible = true;
+      deformer.reset(true);
+    }
+  }, [deformer, resetSignal, materialPresetId, physicsController]);
+
   useEffect(() => {
     if (shatterPopCount > 0) {
       deformer.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 2.35);
@@ -207,6 +292,8 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const pendingDragDeltaWorldRef = useRef(new THREE.Vector3());
   const lastAudioTimeRef = useRef(0);
   const idleClockRef = useRef(0);
+  const activePresetRef = useRef(activePreset);
+  activePresetRef.current = activePreset;
 
   const scratchRaycaster = useMemo(() => new THREE.Raycaster(), []);
   const scratchNdc = useMemo(() => new THREE.Vector2(), []);
@@ -214,6 +301,40 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const scratchLocalDelta = useMemo(() => new THREE.Vector3(), []);
   const scratchInvMatrix = useMemo(() => new THREE.Matrix4(), []);
   const scratchCamDir = useMemo(() => new THREE.Vector3(), []);
+
+  // DEV diagnostic handle for automated Material Lab verification (tree-shaken in prod)
+  useEffect(() => {
+    if (!import.meta.env.DEV || typeof window === 'undefined') return;
+    (window as unknown as Record<string, unknown>).__squishyLab = {
+      getMetrics: () => ({
+        toyId,
+        materialPresetId,
+        maxLiveDisplacement: +deformer.maxLiveDisplacement.toFixed(4),
+        compression: +deformer.currentCompression.toFixed(3),
+        stretch: +deformer.currentStretch.toFixed(3),
+        wobble: +deformer.currentWobble.toFixed(3),
+        sandCompaction: +physicsController.sandCompaction.toFixed(3),
+        sandPileHeight: +sandPileHeightRef.current.toFixed(4),
+        activeSlimeStrands: physicsController.slimeStrands.filter((s) => s.active).length,
+      }),
+      selectMaterial: (id: keyof typeof MATERIAL_PRESET_MAP) => {
+        useGameStore.getState().selectMaterialPreset(id);
+      },
+      triggerRestore: () => {
+        useGameStore.getState().triggerRestore();
+      },
+      setBagged: (b: boolean) => {
+        const s = useGameStore.getState();
+        if (s.bagged !== b) s.toggleBagged();
+      },
+      setCameraPreset: (p: 'default' | 'closeup' | 'angle') => {
+        useDebugStore.getState().setCameraPreset(p);
+      },
+      setLightingMode: (m: 'normal' | 'side') => {
+        useDebugStore.getState().setLightingMode(m);
+      },
+    };
+  }, [toyId, materialPresetId, deformer, physicsController]);
 
   const emitMaterialSurprise = (
     origin: THREE.Vector3,
@@ -242,8 +363,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         normal: normal.clone(),
         intensity,
       });
-      asmrAudio.playSurprisePop('bubble');
-    } else if (toyId === 'purple-yam-cream') {
+    } else if (toyId === 'purple-yam-cream' && materialPresetId !== 'whipped-cream') {
       burstQueueRef.current.push({
         id: burstSeqRef.current++,
         kind: 'bubble',
@@ -251,7 +371,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         normal: normal.clone(),
         intensity,
       });
-      asmrAudio.playSurprisePop('bubble');
     } else if (toyId === 'peach-jelly') {
       burstQueueRef.current.push({
         id: burstSeqRef.current++,
@@ -260,7 +379,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         normal: normal.clone(),
         intensity,
       });
-      asmrAudio.playSurprisePop('droplet');
     }
   };
 
@@ -277,7 +395,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       setActivelyPlaying(false);
       onToyDragStateChange(false);
 
-      // ==================== 快速划动手势：剥 / 抹平 / 切开 ====================
       const duration = (performance.now() - pointerDownTimeRef.current) / 1000;
       const dx = swipeDxRef.current;
       const dy = swipeDyRef.current;
@@ -306,8 +423,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         }
       }
 
-      const releaseEnergy = deformer.applyReleaseBounce(physics);
-      asmrAudio.playRelease(activePreset.audioProfile.kind, Math.max(0.24, releaseEnergy));
+      const presetNow = activePresetRef.current;
+      const releaseEnergy = deformer.applyReleaseBounce(physics, presetNow);
+      asmrAudio.playRelease(presetNow.materialId, Math.max(0.24, releaseEnergy));
     };
 
     const handleWindowPointerMove = (ev: PointerEvent) => {
@@ -330,7 +448,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
             pouchBridgeRef.current.pendingDrag.add(delta);
           }
 
-          // 手势统计：累计拖动距离、方向、左右甩动反转次数
           const len = delta.length();
           if (len > 0.004) {
             dragDistanceRef.current += len;
@@ -363,7 +480,24 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       window.removeEventListener('pointermove', handleWindowPointerMove);
       onToyDragStateChange(false);
     };
-  }, [camera, deformer, discoveredSecrets, gl, onToyDragStateChange, physics, scratchIntersect, scratchNdc, scratchRaycaster, toyDef.materialKind, toyId, triggerSecret]);
+  }, [
+    bagged,
+    camera,
+    deformer,
+    discoveredSecrets,
+    gl,
+    onToyDragStateChange,
+    physics,
+    pouchBridgeRef,
+    scratchIntersect,
+    scratchNdc,
+    scratchRaycaster,
+    setActivelyPlaying,
+    setPackagePressed,
+    toyDef.materialKind,
+    toyId,
+    triggerSecret,
+  ]);
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (interactionMode === 'orbit' || coveredByCrust) return;
@@ -405,20 +539,22 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     lastWorldDragPointRef.current.copy(e.point);
     pendingDragDeltaWorldRef.current.set(0, 0, 0);
 
-    const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.56, physics, activePreset);
-    slimeAnchorPosRef.current.copy(localPoint);
-    slimePullTipRef.current.copy(localPoint);
+    const energy = deformer.applyTapImpulse(localPoint, localNormal, 0.52, physics, activePreset);
+    physicsController.onPressStart(localPoint, activePreset);
+
     if (materialPresetId === 'kinetic-sand') {
-      sandCollapseRef.current = Math.min(0.56, sandCollapseRef.current + 0.085);
+      physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + 0.14);
       sandBurstQueueRef.current.push({
         localPoint: localPoint.clone(),
         localNormal: localNormal.clone(),
-        amount: 22,
+        amount: 32,
       });
     }
-    asmrAudio.playSquish(activePreset.audioProfile.kind, Math.max(0.32, energy + 0.24));
+
+    // Light initial tap -> triggers Light Press acoustic voice (< 0.56)!
+    asmrAudio.playSquish(activePreset.materialId, Math.min(0.48, Math.max(0.24, energy + 0.14)));
     if (bagged) {
-      asmrAudio.playPlasticCrinkle(0.52);
+      asmrAudio.playPlasticCrinkle(0.48);
       if (pouchBridgeRef) {
         pouchBridgeRef.current.active = true;
         pouchBridgeRef.current.worldPoint.copy(e.point);
@@ -428,7 +564,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         pouchBridgeRef.current.pulseImpulse = 0.62;
       }
     }
-    asmrAudio.triggerHaptic(toyId === 'peach-jelly' ? 12 : 8);
+    asmrAudio.triggerHaptic(materialPresetId === 'bouncy-jelly' ? 12 : 8);
     recordSquish(toyId);
 
     // ==================== 轻点类秘密：戳破爆珠 / 隐藏彩蛋 ====================
@@ -450,13 +586,11 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       });
     }
 
-    // Peach jelly flicks sparkling dewdrops on snappy taps!
-    if (toyId === 'peach-jelly') {
+    if (toyId === 'peach-jelly' && materialPresetId === 'bouncy-jelly') {
       emitMaterialSurprise(localPoint, localNormal, 0.85, 220);
     }
   };
 
-  // Scale inner core subtly smaller (0.95x) while covered by the crispy shell so it NEVER clips through!
   const targetScale = coveredByCrust ? 0.95 : 1.0;
   const fieldSyncedFramesRef = useRef(0);
 
@@ -468,7 +602,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   useFrame((_, rawDelta) => {
     const rawDt = Math.min(rawDelta, 0.05);
     let dt = rawDt;
-    // 秘密发现慢镜头
     if (slowMoRef.current > 0) {
       slowMoRef.current = Math.max(0, slowMoRef.current - rawDt);
       dt = rawDt * 0.35;
@@ -477,13 +610,45 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     const group = groupRef.current;
     if (!mesh || !group) return;
 
+    // Smooth physics parameter interpolation during material transitions
+    const effectivePhysics = physicsController.getEffectivePhysics(physics, dt);
+
     if (Math.abs(entranceScaleRef.current - targetScale) > 0.001) {
       entranceScaleRef.current += (targetScale - entranceScaleRef.current) * Math.min(1, dt * 11);
     }
-    const collapse = materialPresetId === 'kinetic-sand' ? sandCollapseRef.current : 0;
-    const sandScaleY = entranceScaleRef.current * (1 - collapse * 0.56);
-    const sandScaleXZ = entranceScaleRef.current * (1 + collapse * 0.14);
+    const compaction =
+      materialPresetId === 'kinetic-sand' ? physicsController.stepSandCompaction(dt) : 0;
+    sandCompactionLiveRef.current = compaction;
+    const fullyCrumbled = materialPresetId === 'kinetic-sand' && compaction >= 0.92;
+    mesh.visible = !fullyCrumbled;
+    if (fullyCrumbled && !sandFullToastShownRef.current) {
+      sandFullToastShownRef.current = true;
+      showToast('已完全捏成流沙！继续按压揉搓可推沙塑形，点「重捏」聚拢复原');
+      if (isHoldingRef.current) {
+        isHoldingRef.current = false;
+        activePointerIdRef.current = null;
+        setPackagePressed(false);
+        setActivelyPlaying(false);
+        onToyDragStateChange(false);
+      }
+    } else if (compaction < 0.2) {
+      sandFullToastShownRef.current = false;
+    }
+
+    const remain = Math.max(0.01, 1 - compaction / 0.94);
+    const sandScaleY =
+      materialPresetId === 'kinetic-sand'
+        ? entranceScaleRef.current * Math.pow(remain, 1.18)
+        : entranceScaleRef.current;
+    const sandScaleXZ =
+      materialPresetId === 'kinetic-sand'
+        ? entranceScaleRef.current *
+          (1 + Math.sin(Math.min(1, compaction * 1.08) * Math.PI * 0.72) * 0.24) *
+          (0.45 + 0.55 * Math.pow(remain, 0.35))
+        : entranceScaleRef.current;
     group.scale.set(sandScaleXZ, sandScaleY, sandScaleXZ);
+
+    scratchLocalDelta.set(0, 0, 0);
 
     if (isHoldingRef.current) {
       holdTimeRef.current += dt;
@@ -553,9 +718,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       scratchLocalDelta.copy(pendingDragDeltaWorldRef.current);
       if (scratchLocalDelta.lengthSq() > 1e-8) {
         scratchInvMatrix.copy(mesh.matrixWorld).invert();
-        scratchLocalDelta.transformDirection(scratchInvMatrix).multiplyScalar(
-          pendingDragDeltaWorldRef.current.length(),
-        );
+        scratchLocalDelta
+          .transformDirection(scratchInvMatrix)
+          .multiplyScalar(pendingDragDeltaWorldRef.current.length());
         localHitPointRef.current.addScaledVector(scratchLocalDelta, 0.34);
       }
 
@@ -564,83 +729,103 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         localHitNormalRef.current,
         scratchLocalDelta,
         holdTimeRef.current,
-        physics,
+        effectivePhysics,
         dt,
         activePreset,
       );
-      slimePullTipRef.current.copy(localHitPointRef.current).addScaledVector(scratchLocalDelta, 1.35);
 
       pendingDragDeltaWorldRef.current.set(0, 0, 0);
 
       const now = performance.now();
-      const soundMat = activePreset.audioProfile.kind;
 
-      if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 110) {
+      if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 95) {
         lastSandEmitMsRef.current = now;
-        sandCollapseRef.current = Math.min(0.68, sandCollapseRef.current + 0.055);
+        physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + 0.085);
         sandBurstQueueRef.current.push({
-          localPoint: localHitPointRef.current.clone().multiply(new THREE.Vector3(sandScaleXZ, sandScaleY, sandScaleXZ)),
+          localPoint: localHitPointRef.current
+            .clone()
+            .multiply(new THREE.Vector3(sandScaleXZ, sandScaleY, sandScaleXZ)),
           localNormal: localHitNormalRef.current.clone(),
-          amount: 24,
+          amount: 34,
         });
       }
 
-      if (stretchEnergy > 0.08 && now - lastAudioTimeRef.current > 125) {
-        const dynSpeed = Math.min(1, stretchEnergy * 2.3 * activePreset.audioProfile.stretchGain);
-        asmrAudio.playStretch(soundMat, dynSpeed);
-        if (bagged) asmrAudio.playPlasticRub(Math.min(1, stretchEnergy * 2.4));
+      if (stretchEnergy > 0.07 && now - lastAudioTimeRef.current > 120) {
+        const dynSpeed = Math.min(1, stretchEnergy * 2.4 * activePreset.audioProfile.stretchGain);
+        asmrAudio.playStretch(activePreset.materialId, dynSpeed);
+        if (bagged) asmrAudio.playPlasticRub(Math.min(1, stretchEnergy * 2.2));
         lastAudioTimeRef.current = now;
-        if (toyId === 'purple-yam-cream' || toyId === 'crispy-sweet-potato' || materialPresetId === 'stretchy-slime') {
+        if (toyId === 'crispy-sweet-potato') {
           emitMaterialSurprise(localHitPointRef.current, localHitNormalRef.current, stretchEnergy * 2, 240);
         }
       } else if (
         holdTimeRef.current > 0.24 &&
-        indentEnergy > 0.05 &&
+        indentEnergy > 0.045 &&
         now - lastAudioTimeRef.current > 240
       ) {
-        // Dynamic force scaling: light press -> gentle squish, deep hold -> deeper resonant press!
-        const pressForce = THREE.MathUtils.clamp(0.36 + holdTimeRef.current * 0.45, 0.36, 0.92);
-        asmrAudio.playSquish(soundMat, pressForce);
-        if (bagged) asmrAudio.playPlasticCrinkle(pressForce * 0.72);
+        // Sustained hold -> triggers Heavy Press acoustic voice (>= 0.56)!
+        const pressForce = THREE.MathUtils.clamp(0.58 + holdTimeRef.current * 0.36, 0.58, 0.96);
+        asmrAudio.playSquish(activePreset.materialId, pressForce);
+        if (bagged) asmrAudio.playPlasticCrinkle(pressForce * 0.65);
         lastAudioTimeRef.current = now;
       }
     }
 
-    // Dynamic glossy sticky slime pull filament when dragging in `stretchy-slime` mode!
-    if (slimeStrandRef.current) {
-      const showStrand =
-        materialPresetId === 'stretchy-slime' &&
-        isHoldingRef.current &&
-        slimeAnchorPosRef.current.distanceTo(slimePullTipRef.current) > 0.09;
-      slimeStrandRef.current.visible = showStrand;
-      if (showStrand) {
-        const a = slimeAnchorPosRef.current;
-        const b = slimePullTipRef.current;
-        const dist = Math.min(0.45, a.distanceTo(b));
-        slimeStrandRef.current.position.copy(a).lerp(b, 0.5);
-        slimeStrandRef.current.lookAt(mesh.localToWorld(b.clone()));
-        const rad = Math.max(0.024, 0.068 - dist * 0.09);
-        slimeStrandRef.current.scale.set(rad, rad, dist * 0.95);
-      }
+    // Step multi-strand dynamic slime tethers (necking, natural snap-break & bag containment!)
+    const { snappedCount } = physicsController.stepSlimeStrands(
+      dt,
+      isHoldingRef.current,
+      localHitPointRef.current,
+      scratchLocalDelta,
+      activePreset,
+      bagged,
+      potatoRotY,
+      surfaceFieldRef?.current,
+    );
+    if (snappedCount > 0) {
+      asmrAudio.playSlimeSnap(0.76);
     }
 
-    const activeEnergy = deformer.step(dt, physics, isHoldingRef.current, activePreset);
+    const activeEnergy = deformer.step(dt, effectivePhysics, isHoldingRef.current, activePreset);
 
-    // Sync LIVE deformed toy surface (and intact crispy shell when present) into SweetPotatoSurfaceField
-    // so PackageWrapper's FrontFilm drapes cleanly over ALL 4 toys with ZERO clipping!
+    // Smoothly advance visual material uniforms, PBR interpolation & micro-texture flow!
+    visualController.update(dt, deformer.currentCompression);
+
+    // Report cream lift height to PackageWrapper (kinetic-sand mound is already splatted directly into SweetPotatoSurfaceField!)
+    if (bagged && pouchBridgeRef) {
+      const targetMound =
+        materialPresetId === 'whipped-cream' ? deformer.maxLiveDisplacement * 0.35 : 0;
+      pouchBridgeRef.current.extraMoundHeight = THREE.MathUtils.lerp(
+        pouchBridgeRef.current.extraMoundHeight,
+        targetMound,
+        Math.min(1, dt * 8),
+      );
+    }
+
+    // Sync LIVE deformed toy surface (and/or sculptable 100% kinetic sand mound!) into SweetPotatoSurfaceField
+    // so FrontFilm drapes cleanly over both solid toys and completely crumbled sand piles!
     if (
       bagged &&
       surfaceFieldRef &&
-      (isHoldingRef.current || activeEnergy > 0.002 || fieldSyncedFramesRef.current < 8)
+      (isHoldingRef.current ||
+        activeEnergy > 0.002 ||
+        fieldSyncedFramesRef.current < 8 ||
+        (materialPresetId === 'kinetic-sand' && (compaction > 0.005 || physicsController.sandReshaping)))
     ) {
-      const secondary = coveredByCrust ? crispyShellMeshRef?.current ?? null : null;
+      const secondary =
+        materialPresetId === 'kinetic-sand'
+          ? sandMoundMeshRef.current
+          : coveredByCrust
+            ? crispyShellMeshRef?.current ?? null
+            : null;
       surfaceFieldRef.current.updateFromMesh(mesh, secondary);
       fieldSyncedFramesRef.current++;
     }
 
     if (!isHoldingRef.current && activeEnergy < 0.02) {
       idleClockRef.current += dt;
-      const breath = materialPresetId === 'kinetic-sand' ? 0 : Math.sin(idleClockRef.current * 1.85) * 0.011;
+      const breath =
+        materialPresetId === 'kinetic-sand' ? 0 : Math.sin(idleClockRef.current * 1.85) * 0.009;
       group.scale.set(
         sandScaleXZ * (1 + breath * 0.42),
         sandScaleY * (1 - breath * 0.52),
@@ -671,144 +856,37 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     }
   });
 
-  const materialProps = useMemo(() => {
-    const vp = activePreset.visualParameters;
-    const sp = activePreset.surfaceProperties;
-
-    // Base toy-authentic maps & normal scale
-    const baseNormal =
-      toyId === 'roasted-sweet-potato'
-        ? 0.86
-        : toyId === 'crispy-sweet-potato'
-          ? 0.88
-          : toyId === 'purple-yam-cream'
-            ? 0.85
-            : 0.22;
-
-    const scaledNormal = baseNormal * sp.normalIntensity;
-
-    // When using each toy's signature native preset, keep its bespoke photoreal PBR calibration;
-    // when switching MaterialPreset (slow-foam / bouncy-jelly / stretchy-slime / mochi-dough / whipped-cream),
-    // visibly transform gloss, translucency, sheen & light scatter in real time!
-    if (!isCustomPreset) {
-      if (toyId === 'roasted-sweet-potato') {
-        return {
-          vertexColors: true,
-          map: textures.map,
-          normalMap: textures.normalMap,
-          normalScale: new THREE.Vector2(0.86, 0.86),
-          roughness: 0.94,
-          roughnessMap: textures.roughnessMap,
-          aoMap: textures.aoMap,
-          aoMapIntensity: 0.45,
-          metalness: 0.0,
-          clearcoat: 0.12,
-          clearcoatRoughness: 0.46,
-        };
-      }
-      if (toyId === 'crispy-sweet-potato') {
-        return {
-          vertexColors: true,
-          map: textures.map,
-          normalMap: textures.normalMap,
-          normalScale: new THREE.Vector2(0.88, 0.88),
-          roughness: 0.84,
-          roughnessMap: textures.roughnessMap,
-          metalness: 0.0,
-          clearcoat: 0.3,
-          clearcoatRoughness: 0.32,
-        };
-      }
-      if (toyId === 'purple-yam-cream') {
-        return {
-          vertexColors: true,
-          normalMap: textures.normalMap,
-          normalScale: new THREE.Vector2(0.85, 0.85),
-          roughness: 0.6,
-          roughnessMap: textures.roughnessMap,
-          metalness: 0.0,
-          clearcoat: 0.08,
-          clearcoatRoughness: 0.56,
-          sheen: 0.52,
-          sheenRoughness: 0.68,
-          sheenColor: new THREE.Color(variant.material?.sheenColor ?? '#FAF2E8'),
-        };
-      }
-      return {
-        vertexColors: true,
-        normalMap: textures.normalMap,
-        normalScale: new THREE.Vector2(0.22, 0.22),
-        roughness: 0.1,
-        metalness: 0.0,
-        transmission: 0.62,
-        thickness: 1.25,
-        ior: 1.36,
-        attenuationColor: new THREE.Color(variant.material?.attenuationColor ?? '#FF96A4'),
-        attenuationDistance: 1.45,
-        emissive: new THREE.Color(variant.material?.emissive ?? '#F8A9B2'),
-        emissiveIntensity: 0.055,
-        clearcoat: 0.55,
-        clearcoatRoughness: 0.15,
-      };
-    }
-
-    // Active custom MaterialPreset visual override (truly transforms matte/jelly/slime/mochi/cream!)
-    return {
-      vertexColors: true,
-      map: textures.map,
-      normalMap: textures.normalMap,
-      normalScale: new THREE.Vector2(scaledNormal, scaledNormal),
-      roughness: vp.roughnessOverride ?? 0.92 * vp.roughnessScale,
-      roughnessMap: vp.roughnessOverride === null ? textures.roughnessMap : null,
-      aoMap: textures.aoMap,
-      aoMapIntensity: vp.transmission > 0.2 ? 0.15 : 0.42,
-      metalness: 0.0,
-      transmission: vp.transmission,
-      thickness: vp.thickness,
-      ior: vp.ior,
-      attenuationColor: new THREE.Color(variant.material?.attenuationColor ?? vp.attenuationColor),
-      attenuationDistance: vp.attenuationDistance,
-      clearcoat: vp.clearcoat,
-      clearcoatRoughness: vp.clearcoatRoughness,
-      sheen: vp.sheen,
-      sheenRoughness: vp.sheenRoughness,
-      sheenColor: new THREE.Color(variant.material?.sheenColor ?? vp.sheenColor),
-      emissive: new THREE.Color(variant.material?.emissive ?? vp.emissiveTint),
-      emissiveIntensity: vp.emissiveIntensity,
-      envMapIntensity: vp.envMapIntensity,
-    };
-  }, [textures, toyId, activePreset, isCustomPreset, variant]);
-
   return (
     <>
       <group ref={groupRef}>
         <mesh
           ref={meshRef}
           geometry={geometry}
+          material={visualController.material}
           castShadow
           receiveShadow
           onPointerDown={handlePointerDown}
-        >
-          <meshPhysicalMaterial key={`${toyId}-${materialPresetId}`} {...materialProps} />
-        </mesh>
+        />
 
-        {/* Glossy viscous slime stretch tether filament (only visible when dragging in `stretchy-slime` mode!) */}
-        <mesh ref={slimeStrandRef} visible={false} raycast={() => null} renderOrder={6}>
-          <cylinderGeometry args={[0.24, 0.72, 1, 14]} />
-          <meshPhysicalMaterial
-            color={variant.palette.primary}
-            roughness={0.07}
-            clearcoat={1.0}
-            clearcoatRoughness={0.03}
-            transparent
-            opacity={0.58}
-          />
-        </mesh>
+        {/* Dedicated Dynamic Material Internal Structures (Jelly Flow, Crystal Bubbles, Multi-Strand Slime!) */}
+        <MaterialInternalStructure
+          preset={activePreset}
+          deformer={deformer}
+          physicsController={physicsController}
+          primaryColor={variant.palette.primary}
+          highlightColor={variant.palette.highlight}
+        />
 
-        {/* Dev-only Soft-Body Deformation Wireframe Inspector (never ships to production!) */}
+        {/* Dev-only Soft-Body Deformation Wireframe Inspector */}
         {import.meta.env.DEV && deformInspect && (
           <mesh geometry={geometry} raycast={() => null} renderOrder={18}>
-            <meshBasicMaterial color="#EA580C" wireframe transparent opacity={0.45} depthWrite={false} />
+            <meshBasicMaterial
+              color="#EA580C"
+              wireframe
+              transparent
+              opacity={0.45}
+              depthWrite={false}
+            />
           </mesh>
         )}
 
@@ -827,15 +905,24 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         <SurpriseParticleSystem burstQueueRef={burstQueueRef} />
       </group>
 
-      {/* Crushable Kinetic Sand Particle Layer (`动力流沙 · 可压成沙`) mounted outside groupRef scale so grains stay crisp 1:1! */}
+      {/* Full 0% -> 100% Sculptable Kinetic Sand Mound + Fine Grain Cascade (outside groupRef scale!) */}
       <KineticSandLayer
         active={materialPresetId === 'kinetic-sand'}
         bagged={bagged}
         potatoRotY={potatoRotY}
         baseColorHex={variant.palette.primary}
         highlightColorHex={variant.palette.highlight}
+        reshaping={physicsController.sandReshaping}
+        compactionRef={sandCompactionLiveRef}
         burstQueueRef={sandBurstQueueRef}
         surfaceFieldRef={surfaceFieldRef}
+        pouchBridgeRef={pouchBridgeRef}
+        sandPileHeightRef={sandPileHeightRef}
+        sandMoundMeshRef={sandMoundMeshRef}
+        onSandDragStateChange={onToyDragStateChange}
+        onSandPress={(delta) => {
+          physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + delta);
+        }}
       />
     </>
   );
@@ -864,12 +951,26 @@ const RealisticMintGarnish: React.FC<{ deformer: SoftBodyDeformer }> = ({ deform
   });
 
   return (
-    <group ref={leafGroupRef} position={[basePos.x, basePos.y, basePos.z]} rotation={[0.15, 0.4, -0.1]}>
-      <mesh position={[0.09, 0.01, 0.03]} rotation={[0.3, 0.2, -0.45]} scale={[0.14, 0.016, 0.072]} castShadow>
+    <group
+      ref={leafGroupRef}
+      position={[basePos.x, basePos.y, basePos.z]}
+      rotation={[0.15, 0.4, -0.1]}
+    >
+      <mesh
+        position={[0.09, 0.01, 0.03]}
+        rotation={[0.3, 0.2, -0.45]}
+        scale={[0.14, 0.016, 0.072]}
+        castShadow
+      >
         <sphereGeometry args={[1, 16, 12]} />
         <meshStandardMaterial color="#456E40" roughness={0.62} />
       </mesh>
-      <mesh position={[-0.08, 0.004, -0.02]} rotation={[0.2, -0.4, 0.5]} scale={[0.105, 0.014, 0.056]} castShadow>
+      <mesh
+        position={[-0.08, 0.004, -0.02]}
+        rotation={[0.2, -0.4, 0.5]}
+        scale={[0.105, 0.014, 0.056]}
+        castShadow
+      >
         <sphereGeometry args={[1, 16, 12]} />
         <meshStandardMaterial color="#557F4E" roughness={0.64} />
       </mesh>

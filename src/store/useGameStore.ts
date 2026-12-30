@@ -236,7 +236,7 @@ export const useGameStore = create<GameState>()(
               ...state.physicsOverrides,
               [toyId]: materialPresetToPhysics(preset, currentBrittleness),
             },
-            toastMessage: `已切换材质：${preset.name}（${preset.shortTag}）`,
+            toastMessage: `已切换材质：${preset.name} · ${preset.uiMeta.experienceTip}`,
           };
         }),
 
