@@ -1,5 +1,4 @@
 import type { MaterialKind, MaterialPresetId } from '../types/toy';
-import type { SecretKind } from '../types/secret';
 import {
   CrispySugarSoundEngine,
   type CrispyAudioStage,
@@ -647,52 +646,6 @@ class AsmrAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
       src.connect(bp).connect(g).connect(this.sfxBus);
     }
-  }
-
-  /**
-   * 秘密发现演出：上行卡林巴琶音 + 闪亮泛音，按秘密类型使用不同音阶。
-   */
-  public playSecretReveal(kind: SecretKind): void {
-    if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus) return;
-
-    const now = ctx.currentTime;
-    const noteSets: Record<SecretKind, number[]> = {
-      peel: [523.25, 659.25, 783.99, 1046.5],
-      core: [440.0, 554.37, 659.25, 880.0],
-      shape: [493.88, 587.33, 739.99, 987.77],
-      hidden: [523.25, 659.25, 783.99, 1046.5, 1318.51],
-    };
-    const notes = noteSets[kind];
-    this.trackVoice(0.95);
-
-    notes.forEach((freq, idx) => {
-      const t = now + idx * 0.075;
-
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, t);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.11, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.5);
-      osc.connect(g).connect(this.sfxBus!);
-      osc.start(t);
-      osc.stop(t + 0.52);
-
-      // 闪亮高八度泛音
-      const spark = ctx.createOscillator();
-      spark.type = 'triangle';
-      spark.frequency.setValueAtTime(freq * 2, t);
-      const sg = ctx.createGain();
-      sg.gain.setValueAtTime(0.001, t);
-      sg.gain.linearRampToValueAtTime(0.032, t + 0.01);
-      sg.gain.exponentialRampToValueAtTime(0.0006, t + 0.3);
-      spark.connect(sg).connect(this.sfxBus!);
-      spark.start(t);
-      spark.stop(t + 0.32);
-    });
   }
 
   /**

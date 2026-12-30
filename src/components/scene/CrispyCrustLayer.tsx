@@ -88,7 +88,6 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   const recordShardCrush = useGameStore((s) => s.recordShardCrush);
   const recordSquish = useGameStore((s) => s.recordSquish);
   const markInteracted = useGameStore((s) => s.markInteracted);
-  const discoverSecret = useGameStore((s) => s.discoverSecret);
   const shardInspect = useDebugStore((s) => (import.meta.env.DEV ? s.shardInspect : false));
 
   const cosRot = Math.cos(potatoRotY);
@@ -342,21 +341,13 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     onCameraShake(0.95);
     onCoreShatterImpulse();
     recordCrustCrack();
-
-    if (fromPeel && discoverSecret('csp-hidden')) {
-      asmrAudio.playSecretReveal('hidden');
+    if (fromPeel) {
       asmrAudio.triggerHaptic([14, 26, 20]);
-      onCameraShake(0.5);
     }
   };
 
   const triggerPeel = (localPt: THREE.Vector3, worldPt: THREE.Vector3) => {
     if (shattered) return;
-    if (discoverSecret('csp-peel')) {
-      asmrAudio.playSecretReveal('peel');
-      asmrAudio.triggerHaptic([14, 26, 20]);
-      onCameraShake(0.45);
-    }
     asmrAudio.playPeel();
 
     const { shards: peeledShards, crumbs: peeledCrumbs } = spawnProgressiveImpactPieces(
@@ -585,14 +576,6 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     asmrAudio.triggerHaptic(10);
     onCameraShake(target.tier === 0 ? 0.2 : 0.11);
     recordShardCrush();
-
-    const crushCount =
-      useGameStore.getState().collection['crispy-sweet-potato'].shardCrushCount;
-    if (crushCount >= 10 && discoverSecret('csp-shape')) {
-      asmrAudio.playSecretReveal('shape');
-      asmrAudio.triggerHaptic([14, 26, 20]);
-      onCameraShake(0.4);
-    }
 
     const nextShards = [...shardsRef.current];
     nextShards.splice(idx, 1, ...children);

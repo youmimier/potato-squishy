@@ -2,9 +2,7 @@ import React from 'react';
 import { Check, Heart, Play, Sparkles, X } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { TOYS } from '../../data/toys';
-import { SECRETS, TOY_CLUES, getSecretsForToy } from '../../data/secrets';
 import { DEFAULT_VARIANT_ID, getVariant, getVariantsForToy } from '../../data/variants';
-import { SECRET_KIND_META } from '../../types/secret';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import type { ToyDefinition } from '../../types/toy';
 
@@ -131,7 +129,6 @@ export const ToyCabinetModal: React.FC = () => {
   const cabinetOpen = useGameStore((s) => s.cabinetOpen);
   const currentToyId = useGameStore((s) => s.currentToyId);
   const collection = useGameStore((s) => s.collection);
-  const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
   const variantByToy = useGameStore((s) => s.variantByToy);
   const triedVariants = useGameStore((s) => s.triedVariants);
 
@@ -144,7 +141,6 @@ export const ToyCabinetModal: React.FC = () => {
 
   const collectedCount = TOYS.filter((t) => collection[t.id].collected).length;
   const totalSquishes = TOYS.reduce((sum, t) => sum + collection[t.id].squishCount, 0);
-  const discoveredCount = SECRETS.filter((s) => discoveredSecrets[s.id]).length;
   const totalVariants = TOYS.reduce((sum, t) => sum + getVariantsForToy(t.id).length, 0);
   const triedCount = TOYS.reduce(
     (sum, t) =>
@@ -178,12 +174,6 @@ export const ToyCabinetModal: React.FC = () => {
             <div className="stat-chip">
               <span className="stat-val">{totalSquishes}</span>
               <span className="stat-lbl">累计捏压</span>
-            </div>
-            <div className="stat-chip stat-chip-secret">
-              <span className="stat-val">
-                {discoveredCount}/{SECRETS.length}
-              </span>
-              <span className="stat-lbl">已发现秘密</span>
             </div>
             <div className="stat-chip stat-chip-variant">
               <span className="stat-val">
@@ -312,51 +302,6 @@ export const ToyCabinetModal: React.FC = () => {
                       })}
                     </div>
                   </div>
-
-                  {/* V2 秘密图鉴 */}
-                  {(() => {
-                    const secrets = getSecretsForToy(toy.id);
-                    const found = secrets.filter((s) => discoveredSecrets[s.id]).length;
-                    return (
-                      <div className="shelf-secrets">
-                        <div className="shelf-secrets-head">
-                          <span className="shelf-secrets-title">
-                            秘密 {found}/{secrets.length}
-                          </span>
-                          <span className="shelf-clue">
-                            线索：{TOY_CLUES[toy.id].text}
-                          </span>
-                        </div>
-                        <ul className="shelf-secret-list">
-                          {secrets.map((s) => {
-                            const isFound = Boolean(discoveredSecrets[s.id]);
-                            const meta = SECRET_KIND_META[s.kind];
-                            return (
-                              <li
-                                key={s.id}
-                                className={`shelf-secret-row ${isFound ? 'is-found' : ''}`}
-                              >
-                                <span
-                                  className="secret-kind-dot"
-                                  style={{
-                                    background: isFound ? meta.color : 'rgba(139,92,67,0.16)',
-                                  }}
-                                >
-                                  {meta.label}
-                                </span>
-                                <span className="shelf-secret-name">
-                                  {isFound ? s.name : '？？？'}
-                                </span>
-                                <span className="shelf-secret-hint">
-                                  {isFound ? s.description : s.hint}
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    );
-                  })()}
 
                   <div className="shelf-footer">
                     <span className="shelf-usage">

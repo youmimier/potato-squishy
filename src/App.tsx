@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react';
 import { StudioScene } from './components/scene/StudioScene';
 import { TopBar } from './components/ui/TopBar';
-import { SecretCard } from './components/ui/SecretCard';
 import { FeelSlidersPopover } from './components/ui/FeelSlidersPopover';
 import { MaterialPopover } from './components/ui/MaterialPopover';
 import { VariantPopover } from './components/ui/VariantPopover';
@@ -39,7 +38,6 @@ export const App: React.FC = () => {
     <main className={`app-shell ${isActivelyPlaying ? 'is-playing' : ''}`}>
       <StudioScene />
       <TopBar />
-      <SecretCard />
       <MaterialPopover />
       <FeelSlidersPopover />
       <VariantPopover />

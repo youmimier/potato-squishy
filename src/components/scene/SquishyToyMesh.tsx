@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { SoftBodyDeformer } from '../../engine/softBodyDeformer';
@@ -18,13 +18,11 @@ import {
   MATERIAL_PRESETS,
   MATERIAL_PRESET_MAP,
 } from '../../data/materialPresets';
-import { SECRET_MAP, getHiddenSecret, getRegularSecrets } from '../../data/secrets';
 import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
 import {
   SurpriseBurstRequest,
   SurpriseParticleSystem,
 } from './TactileSurprises';
-import { SecretReveals } from './SecretReveals';
 import { KineticSandLayer, type SandBurstRequest } from './KineticSandLayer';
 import { MaterialInternalStructure } from './MaterialInternalStructure';
 import type { PouchTouchBridge } from './PackageWrapper';
@@ -69,9 +67,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const markInteracted = useGameStore((s) => s.markInteracted);
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
-  const discoveredSecrets = useGameStore((s) => s.discoveredSecrets);
-  const discoverSecret = useGameStore((s) => s.discoverSecret);
-  const crustPhase = useGameStore((s) => s.crustPhase);
   const materialPresetId = useGameStore(
     (s) => s.materialPresets[toyId] ?? DEFAULT_TOY_MATERIAL_PRESET[toyId],
   );
@@ -159,73 +154,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const burstSeqRef = useRef(1);
   const lastSurpriseTimeRef = useRef(0);
 
-  // ==================== V2 秘密系统状态 ====================
-  const slowMoRef = useRef(0);
-  const revealShakeRef = useRef(0);
-  const hopYRef = useRef(0);
-  const hopVelRef = useRef(0);
-  const [cutActive, setCutActive] = useState(false);
-  const cutTimerRef = useRef<number | null>(null);
-
-  // 手势识别
-  const pointerDownTimeRef = useRef(0);
-  const dragDistanceRef = useRef(0);
-  const swipeDxRef = useRef(0);
-  const swipeDyRef = useRef(0);
-  const lastDragDirRef = useRef(new THREE.Vector3());
-  const reversalCountRef = useRef(0);
-  const lastReversalTimeRef = useRef(0);
-
-  const triggerSecret = useCallback(
-    (
-      secretId: string,
-      burst?: {
-        kind: SurpriseBurstRequest['kind'];
-        origin: THREE.Vector3;
-        normal: THREE.Vector3;
-      },
-    ) => {
-      const def = SECRET_MAP[secretId];
-      if (!def) return;
-      const isNew = discoverSecret(secretId);
-      if (!isNew) return;
-
-      slowMoRef.current = 0.55;
-      revealShakeRef.current = 0.55;
-      asmrAudio.playSecretReveal(def.kind);
-      asmrAudio.triggerHaptic([14, 26, 20]);
-
-      if (burst) {
-        burstQueueRef.current.push({
-          id: burstSeqRef.current++,
-          kind: burst.kind,
-          origin: burst.origin.clone(),
-          normal: burst.normal.clone(),
-          intensity: 1,
-        });
-      }
-
-      if (secretId === 'pyc-core' || secretId === 'pj-peel' || secretId === 'pj-core') {
-        setCutActive(true);
-        if (cutTimerRef.current) window.clearTimeout(cutTimerRef.current);
-        cutTimerRef.current = window.setTimeout(() => setCutActive(false), 4200);
-      }
-
-      if (secretId === 'pj-shape') {
-        asmrAudio.playShake();
-        deformer.applyGlobalWobble(new THREE.Vector3(0, 1, 0), 2.6);
-        hopVelRef.current = 2.4;
-      }
-    },
-    [deformer, discoverSecret],
-  );
-
-  useEffect(() => {
-    return () => {
-      if (cutTimerRef.current) window.clearTimeout(cutTimerRef.current);
-    };
-  }, []);
-
   useEffect(() => {
     return () => {
       geometry.dispose();
@@ -242,10 +170,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     prevResetRef.current = resetSignal;
 
     burstQueueRef.current = [];
-    slowMoRef.current = 0;
-    hopYRef.current = 0;
-    hopVelRef.current = 0;
-    setCutActive(false);
 
     if (isExplicitReset && (materialPresetId === 'kinetic-sand' || materialPresetId === 'whipped-cream')) {
       // Smooth animated reshape for kinetic sand & whipped cream (Section 4.6D & 4.5D!)
@@ -392,34 +316,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       setActivelyPlaying(false);
       onToyDragStateChange(false);
 
-      const duration = (performance.now() - pointerDownTimeRef.current) / 1000;
-      const dx = swipeDxRef.current;
-      const dy = swipeDyRef.current;
-      const isFastSwipe = duration < 0.6 && dragDistanceRef.current > 0.8;
-      const isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.15;
-      const origin = localHitPointRef.current.clone();
-      const normal = localHitNormalRef.current.clone();
-
-      if (isFastSwipe) {
-        if (isHorizontal) {
-          if (toyId === 'roasted-sweet-potato' && !discoveredSecrets['rsp-peel']) {
-            asmrAudio.playPeel();
-            triggerSecret('rsp-peel', { kind: 'honey', origin, normal });
-          } else if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-peel']) {
-            asmrAudio.playPeel();
-            triggerSecret('pyc-peel', { kind: 'bubble', origin, normal });
-          }
-        } else {
-          if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-core']) {
-            asmrAudio.playSlice();
-            triggerSecret('pyc-core', { kind: 'bubble', origin, normal });
-          } else if (toyId === 'peach-jelly' && !discoveredSecrets['pj-peel']) {
-            asmrAudio.playSlice();
-            triggerSecret('pj-peel', { kind: 'droplet', origin, normal });
-          }
-        }
-      }
-
       const presetNow = activePresetRef.current;
       const releaseEnergy = deformer.applyReleaseBounce(physics, presetNow);
       asmrAudio.playRelease(presetNow.materialId, Math.max(0.24, releaseEnergy));
@@ -444,25 +340,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
             pouchBridgeRef.current.worldPoint.copy(scratchIntersect);
             pouchBridgeRef.current.pendingDrag.add(delta);
           }
-
-          const len = delta.length();
-          if (len > 0.004) {
-            dragDistanceRef.current += len;
-            swipeDxRef.current += delta.x;
-            swipeDyRef.current += delta.y;
-
-            const dir = delta.clone().normalize();
-            if (lastDragDirRef.current.lengthSq() > 0.5) {
-              const dot = dir.dot(lastDragDirRef.current);
-              if (dot < -0.25) {
-                const now = performance.now();
-                reversalCountRef.current =
-                  now - lastReversalTimeRef.current < 700 ? reversalCountRef.current + 1 : 1;
-                lastReversalTimeRef.current = now;
-              }
-            }
-            lastDragDirRef.current.copy(dir);
-          }
         }
         lastWorldDragPointRef.current.copy(scratchIntersect);
       }
@@ -481,7 +358,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     bagged,
     camera,
     deformer,
-    discoveredSecrets,
     gl,
     onToyDragStateChange,
     physics,
@@ -493,7 +369,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     setPackagePressed,
     toyDef.materialKind,
     toyId,
-    triggerSecret,
   ]);
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
@@ -509,12 +384,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     isHoldingRef.current = true;
     activePointerIdRef.current = e.pointerId;
     holdTimeRef.current = 0;
-    pointerDownTimeRef.current = performance.now();
-    dragDistanceRef.current = 0;
-    swipeDxRef.current = 0;
-    swipeDyRef.current = 0;
-    reversalCountRef.current = 0;
-    lastDragDirRef.current.set(0, 0, 0);
     setPackagePressed(true);
     setActivelyPlaying(true);
     onToyDragStateChange(true);
@@ -564,25 +433,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     asmrAudio.triggerHaptic(materialPresetId === 'bouncy-jelly' ? 12 : 8);
     recordSquish(toyId);
 
-    // ==================== 轻点类秘密：戳破爆珠 / 隐藏彩蛋 ====================
-    const regular = getRegularSecrets(toyId);
-    const allRegularDiscovered = regular.every((s) => Boolean(discoveredSecrets[s.id]));
-    const hidden = getHiddenSecret(toyId);
-
-    if (toyId === 'peach-jelly' && discoveredSecrets['pj-peel'] && !discoveredSecrets['pj-core']) {
-      triggerSecret('pj-core', {
-        kind: 'droplet',
-        origin: localPoint.clone(),
-        normal: localNormal.clone(),
-      });
-    } else if (hidden && allRegularDiscovered && !discoveredSecrets[hidden.id]) {
-      triggerSecret(hidden.id, {
-        kind: 'bubble',
-        origin: localPoint.clone(),
-        normal: localNormal.clone(),
-      });
-    }
-
     if (toyId === 'peach-jelly' && materialPresetId === 'bouncy-jelly') {
       emitMaterialSurprise(localPoint, localNormal, 0.85, 220);
     }
@@ -597,12 +447,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   }, [toyId, resetSignal, bagged, coveredByCrust, surfaceFieldRef]);
 
   useFrame((_, rawDelta) => {
-    const rawDt = Math.min(rawDelta, 0.05);
-    let dt = rawDt;
-    if (slowMoRef.current > 0) {
-      slowMoRef.current = Math.max(0, slowMoRef.current - rawDt);
-      dt = rawDt * 0.35;
-    }
+    const dt = Math.min(rawDelta, 0.05);
     const mesh = meshRef.current;
     const group = groupRef.current;
     if (!mesh || !group) return;
@@ -645,65 +490,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       holdTimeRef.current += dt;
       if (bagged && pouchBridgeRef) {
         pouchBridgeRef.current.holdTime = holdTimeRef.current;
-      }
-
-      // ==================== 长按 / 揉搓 / 摇晃类秘密 ====================
-      const lp = localHitPointRef.current;
-      if (holdTimeRef.current > 1.05) {
-        if (toyId === 'roasted-sweet-potato' && !discoveredSecrets['rsp-core']) {
-          if (Math.hypot(lp.x, lp.z) < 1.0 && lp.y > 0.25) {
-            triggerSecret('rsp-core', {
-              kind: 'honey',
-              origin: lp.clone(),
-              normal: localHitNormalRef.current.clone(),
-            });
-          }
-        } else if (
-          toyId === 'crispy-sweet-potato' &&
-          crustPhase === 'shattered' &&
-          !discoveredSecrets['csp-core']
-        ) {
-          if (Math.hypot(lp.x, lp.z) < 1.0 && lp.y > 0.25) {
-            triggerSecret('csp-core', {
-              kind: 'honey',
-              origin: lp.clone(),
-              normal: localHitNormalRef.current.clone(),
-            });
-          }
-        } else if (toyId === 'purple-yam-cream' && !discoveredSecrets['pyc-shape']) {
-          if (lp.y > 0.42) {
-            triggerSecret('pyc-shape', {
-              kind: 'bubble',
-              origin: lp.clone(),
-              normal: localHitNormalRef.current.clone(),
-            });
-          }
-        }
-      }
-
-      if (
-        toyId === 'roasted-sweet-potato' &&
-        !discoveredSecrets['rsp-shape'] &&
-        dragDistanceRef.current > 4.2
-      ) {
-        triggerSecret('rsp-shape', {
-          kind: 'steam',
-          origin: lp.clone(),
-          normal: localHitNormalRef.current.clone(),
-        });
-      }
-
-      if (
-        toyId === 'peach-jelly' &&
-        !discoveredSecrets['pj-shape'] &&
-        reversalCountRef.current >= 4
-      ) {
-        reversalCountRef.current = 0;
-        triggerSecret('pj-shape', {
-          kind: 'droplet',
-          origin: new THREE.Vector3(0, 0.8, 0.4),
-          normal: new THREE.Vector3(0, 1, 0),
-        });
       }
 
       scratchLocalDelta.copy(pendingDragDeltaWorldRef.current);
@@ -823,28 +609,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         sandScaleXZ * (1 + breath * 0.42),
       );
     }
-
-    // 秘密发现轻震 + 摇晃脱模弹跳
-    if (hopVelRef.current !== 0 || hopYRef.current > 0) {
-      hopVelRef.current -= 9.5 * rawDt;
-      hopYRef.current += hopVelRef.current * rawDt;
-      if (hopYRef.current <= 0) {
-        hopYRef.current = 0;
-        hopVelRef.current = 0;
-      }
-    }
-    if (revealShakeRef.current > 0.002) {
-      const mag = revealShakeRef.current * 0.045;
-      group.position.set(
-        (Math.random() - 0.5) * mag,
-        hopYRef.current + (Math.random() - 0.5) * mag,
-        (Math.random() - 0.5) * mag,
-      );
-      revealShakeRef.current *= Math.exp(-11 * rawDt);
-    } else {
-      group.position.set(0, hopYRef.current, 0);
-      revealShakeRef.current = 0;
-    }
   });
 
   return (
@@ -883,14 +647,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
         {/* Subtle realistic botanical mint garnish ONLY on chilled White Peach Jelly */}
         {toyId === 'peach-jelly' && <RealisticMintGarnish deformer={deformer} />}
-
-        {/* V2 秘密揭示物：剥开的薯肉 / 流心蜜 / 切面 */}
-        <SecretReveals
-          toyId={toyId}
-          deformer={deformer}
-          discovered={discoveredSecrets}
-          cutActive={cutActive}
-        />
 
         {/* Physics-driven real-time tactile vapor / honey / condensation FX */}
         <SurpriseParticleSystem burstQueueRef={burstQueueRef} />
