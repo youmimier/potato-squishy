@@ -38,6 +38,16 @@ export const App: React.FC = () => {
     asmrAudio.setHapticsEnabled(hapticsEnabled);
   }, [hapticsEnabled]);
 
+  // Pause & resume Web Audio cleanly when mobile browser / WebView goes to background
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) asmrAudio.suspend();
+      else asmrAudio.resume();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
   return (
     <main className={`app-shell ${isActivelyPlaying ? 'is-playing' : ''}`}>
       <StudioScene />

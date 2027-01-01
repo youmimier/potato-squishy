@@ -1,178 +1,22 @@
 import * as THREE from 'three';
+import { evaluateRealisticSweetPotato } from './sweetPotatoModel';
+import { CrustFractureController } from './crustFractureController';
 import {
-  evaluateRealisticSweetPotato,
-  paintSeamlessAmberShellBase,
-} from './sweetPotatoModel';
+  computeFrostedEdgeColor,
+  createRealisticShardVariantGeometries,
+  createRealisticSmallChipGeometry,
+  createRealisticSugarCrumbGeometry,
+} from './crustFragmentGeometry';
+
+export { CrustSurfaceDetail } from './crustSurfaceDetail';
+export { CrustFractureController } from './crustFractureController';
+export { computeFrostedEdgeColor };
 
 /**
- * Dynamic UV crack canvas generator for the Crispy Sugar-Glass Sweet Potato.
- * Each press at a specific UV hit point propagates unique branching fissures
- * with realistic crystallized sugar stress-whitening halos and bump depth!
+ * Backwards-compatible alias pointing cleanly to the decoupled P0-2 CrustFractureController
+ * (combining CrustSurfaceDetail micro-bubbles/blisters + directional bubble-snapping cracks!).
  */
-export class CrustCrackCanvas {
-  public readonly width = 512;
-  public readonly height = 512;
-
-  private readonly colorCanvas: HTMLCanvasElement;
-  private readonly colorCtx: CanvasRenderingContext2D;
-  private readonly bumpCanvas: HTMLCanvasElement;
-  private readonly bumpCtx: CanvasRenderingContext2D;
-
-  public readonly colorTexture: THREE.CanvasTexture;
-  public readonly bumpTexture: THREE.CanvasTexture;
-
-  constructor() {
-    this.colorCanvas = document.createElement('canvas');
-    this.colorCanvas.width = this.width;
-    this.colorCanvas.height = this.height;
-    this.colorCtx = this.colorCanvas.getContext('2d')!;
-
-    this.bumpCanvas = document.createElement('canvas');
-    this.bumpCanvas.width = this.width;
-    this.bumpCanvas.height = this.height;
-    this.bumpCtx = this.bumpCanvas.getContext('2d')!;
-
-    this.colorTexture = new THREE.CanvasTexture(this.colorCanvas);
-    this.colorTexture.wrapS = THREE.RepeatWrapping;
-    this.colorTexture.wrapT = THREE.ClampToEdgeWrapping;
-    this.colorTexture.colorSpace = THREE.SRGBColorSpace;
-
-    this.bumpTexture = new THREE.CanvasTexture(this.bumpCanvas);
-    this.bumpTexture.wrapS = THREE.RepeatWrapping;
-    this.bumpTexture.wrapT = THREE.ClampToEdgeWrapping;
-
-    this.clear();
-  }
-
-  public clear(): void {
-    paintSeamlessAmberShellBase(this.colorCtx, this.bumpCtx, this.width, this.height);
-    this.colorTexture.needsUpdate = true;
-    this.bumpTexture.needsUpdate = true;
-  }
-
-  public addCrackAtUV(u: number, v: number, intensity: number, totalDamage: number): void {
-    const cx = (((u % 1) + 1) % 1) * this.width;
-    const cy = (1 - Math.max(0.02, Math.min(0.98, v))) * this.height;
-
-    const scale = 0.72 + intensity * 0.58 + totalDamage * 0.65;
-    const branches = 4 + Math.floor(Math.random() * 4 + intensity * 2);
-
-    const drawAtOffset = (ox: number) => {
-      const bruiseRad = (14 + intensity * 20) * scale;
-      const grad = this.colorCtx.createRadialGradient(cx + ox, cy, 1, cx + ox, cy, bruiseRad);
-      grad.addColorStop(0, 'rgba(255, 250, 238, 0.72)');
-      grad.addColorStop(0.5, 'rgba(255, 232, 188, 0.28)');
-      grad.addColorStop(1, 'rgba(255, 232, 188, 0)');
-      this.colorCtx.fillStyle = grad;
-      this.colorCtx.beginPath();
-      this.colorCtx.arc(cx + ox, cy, bruiseRad, 0, Math.PI * 2);
-      this.colorCtx.fill();
-    };
-
-    drawAtOffset(0);
-    if (cx < 70) drawAtOffset(this.width);
-    if (cx > this.width - 70) drawAtOffset(-this.width);
-
-    for (let b = 0; b < branches; b++) {
-      const baseAngle = (b / branches) * Math.PI * 2 + (Math.random() - 0.5) * 0.65;
-      const length = (28 + Math.random() * 58) * scale;
-      const width = 1.15 + intensity * 1.15;
-      this.traceFissure(cx, cy, baseAngle, length, width, 2);
-    }
-
-    this.colorTexture.needsUpdate = true;
-    this.bumpTexture.needsUpdate = true;
-  }
-
-  private traceFissure(
-    startX: number,
-    startY: number,
-    angle: number,
-    remainingLen: number,
-    lineWidth: number,
-    depth: number,
-  ): void {
-    let x = startX;
-    let y = startY;
-    let curAngle = angle;
-    const segments = Math.max(4, Math.floor(remainingLen / 10));
-    const stepLen = remainingLen / segments;
-
-    const pts: Array<[number, number]> = [[x, y]];
-
-    for (let s = 0; s < segments; s++) {
-      curAngle += (Math.random() - 0.5) * 0.76;
-      x += Math.cos(curAngle) * stepLen;
-      y += Math.sin(curAngle) * stepLen;
-      y = Math.max(4, Math.min(this.height - 4, y));
-      pts.push([x, y]);
-
-      if (depth > 0 && s > 0 && s < segments - 1 && Math.random() < 0.45) {
-        const forkSign = Math.random() > 0.5 ? 1 : -1;
-        const forkAngle = curAngle + forkSign * (0.45 + Math.random() * 0.68);
-        this.traceFissure(
-          x,
-          y,
-          forkAngle,
-          remainingLen * (0.36 + Math.random() * 0.34),
-          lineWidth * 0.65,
-          depth - 1,
-        );
-      }
-    }
-
-    const strokeWrapped = (offsetX: number) => {
-      this.colorCtx.beginPath();
-      this.colorCtx.moveTo(pts[0][0] + offsetX, pts[0][1]);
-      for (let i = 1; i < pts.length; i++) {
-        this.colorCtx.lineTo(pts[i][0] + offsetX, pts[i][1]);
-      }
-      this.colorCtx.strokeStyle = 'rgba(255, 250, 238, 0.88)';
-      this.colorCtx.lineWidth = lineWidth + 2.2;
-      this.colorCtx.lineCap = 'round';
-      this.colorCtx.lineJoin = 'round';
-      this.colorCtx.stroke();
-
-      this.colorCtx.beginPath();
-      this.colorCtx.moveTo(pts[0][0] + offsetX, pts[0][1]);
-      for (let i = 1; i < pts.length; i++) {
-        this.colorCtx.lineTo(pts[i][0] + offsetX, pts[i][1]);
-      }
-      this.colorCtx.strokeStyle = 'rgba(104, 40, 12, 0.92)';
-      this.colorCtx.lineWidth = Math.max(0.8, lineWidth * 0.75);
-      this.colorCtx.stroke();
-
-      this.bumpCtx.beginPath();
-      this.bumpCtx.moveTo(pts[0][0] + offsetX, pts[0][1]);
-      for (let i = 1; i < pts.length; i++) {
-        this.bumpCtx.lineTo(pts[i][0] + offsetX, pts[i][1]);
-      }
-      this.bumpCtx.strokeStyle = 'rgba(232, 232, 232, 0.82)';
-      this.bumpCtx.lineWidth = lineWidth + 2.0;
-      this.bumpCtx.stroke();
-
-      this.bumpCtx.beginPath();
-      this.bumpCtx.moveTo(pts[0][0] + offsetX, pts[0][1]);
-      for (let i = 1; i < pts.length; i++) {
-        this.bumpCtx.lineTo(pts[i][0] + offsetX, pts[i][1]);
-      }
-      this.bumpCtx.strokeStyle = 'rgba(18, 18, 18, 0.95)';
-      this.bumpCtx.lineWidth = Math.max(0.9, lineWidth);
-      this.bumpCtx.stroke();
-    };
-
-    strokeWrapped(0);
-    const minX = Math.min(...pts.map((p) => p[0]));
-    const maxX = Math.max(...pts.map((p) => p[0]));
-    if (minX < 10) strokeWrapped(this.width);
-    if (maxX > this.width - 10) strokeWrapped(-this.width);
-  }
-
-  public dispose(): void {
-    this.colorTexture.dispose();
-    this.bumpTexture.dispose();
-  }
-}
+export class CrustCrackCanvas extends CrustFractureController {}
 
 /**
  * Interactive Rigid-Body Shards (Tier 0 = Large Curved Shell Plates, Tier 1 = Medium Irregular Shards).
@@ -238,250 +82,15 @@ const CRUMB_COLORS = ['#F4B644', '#E58A20', '#CF6412', '#F8CC6C', '#B94D0C', '#F
  * - Indices 6..13: Tier 1 irregular jagged fractured medium shards (varied thickness & concave snaps)
  */
 export function createShardVariantGeometries(): THREE.BufferGeometry[] {
-  const outlines: Array<{ pts: Array<[number, number]>; depth: number; curve: number }> = [
-    // 0..5: Tier 0 Curved Large Shell Plates (preserve authentic sweet potato curvature!)
-    {
-      pts: [
-        [-0.27, -0.11],
-        [-0.04, -0.17],
-        [0.2, -0.12],
-        [0.28, 0.03],
-        [0.14, 0.14],
-        [-0.02, 0.1],
-        [-0.2, 0.16],
-      ],
-      depth: 0.015,
-      curve: 0.48,
-    },
-    {
-      pts: [
-        [-0.25, -0.14],
-        [0.05, -0.16],
-        [0.27, -0.06],
-        [0.21, 0.09],
-        [0.04, 0.16],
-        [-0.16, 0.12],
-        [-0.26, 0.01],
-      ],
-      depth: 0.014,
-      curve: 0.44,
-    },
-    {
-      pts: [
-        [-0.3, -0.08],
-        [-0.08, -0.15],
-        [0.17, -0.11],
-        [0.29, 0.02],
-        [0.12, 0.12],
-        [-0.11, 0.15],
-        [-0.24, 0.06],
-      ],
-      depth: 0.016,
-      curve: 0.52,
-    },
-    {
-      pts: [
-        [-0.24, -0.12],
-        [0.02, -0.18],
-        [0.24, -0.08],
-        [0.19, 0.11],
-        [-0.05, 0.15],
-        [-0.23, 0.04],
-      ],
-      depth: 0.014,
-      curve: 0.42,
-    },
-    {
-      pts: [
-        [-0.28, -0.06],
-        [-0.03, -0.14],
-        [0.22, -0.13],
-        [0.26, 0.04],
-        [0.06, 0.08],
-        [0.09, 0.17],
-        [-0.18, 0.12],
-      ],
-      depth: 0.015,
-      curve: 0.46,
-    },
-    {
-      pts: [
-        [-0.26, -0.1],
-        [0.09, -0.15],
-        [0.28, -0.02],
-        [0.15, 0.14],
-        [-0.1, 0.13],
-        [-0.25, 0.02],
-      ],
-      depth: 0.013,
-      curve: 0.4,
-    },
-    // 6..13: Tier 1 Irregular Fractured Medium Polygons (sharp snaps, varied thickness & notches)
-    {
-      pts: [
-        [-0.22, -0.09],
-        [0.04, -0.13],
-        [0.25, -0.03],
-        [0.11, 0.08],
-        [-0.08, 0.14],
-        [-0.19, 0.03],
-      ],
-      depth: 0.01,
-      curve: 0.24,
-    },
-    {
-      pts: [
-        [-0.28, -0.05],
-        [0.02, -0.09],
-        [0.27, -0.01],
-        [0.14, 0.07],
-        [-0.12, 0.08],
-      ],
-      depth: 0.009,
-      curve: 0.22,
-    },
-    {
-      pts: [
-        [-0.2, -0.12],
-        [0.06, -0.1],
-        [0.22, -0.02],
-        [0.14, 0.13],
-        [-0.04, 0.09],
-        [-0.18, 0.05],
-      ],
-      depth: 0.011,
-      curve: 0.28,
-    },
-    {
-      pts: [
-        [-0.17, -0.09],
-        [0.08, -0.12],
-        [0.19, 0.02],
-        [0.02, 0.13],
-        [-0.15, 0.06],
-      ],
-      depth: 0.0085,
-      curve: 0.18,
-    },
-    {
-      pts: [
-        [-0.24, -0.04],
-        [0.01, -0.13],
-        [0.22, -0.06],
-        [0.12, 0.06],
-        [0.18, 0.13],
-        [-0.09, 0.09],
-      ],
-      depth: 0.0105,
-      curve: 0.26,
-    },
-    {
-      pts: [
-        [-0.25, -0.03],
-        [-0.04, -0.08],
-        [0.19, -0.11],
-        [0.23, 0.01],
-        [0.04, 0.04],
-        [-0.16, 0.09],
-      ],
-      depth: 0.009,
-      curve: 0.2,
-    },
-    {
-      pts: [
-        [-0.19, -0.13],
-        [0.11, -0.14],
-        [0.21, 0.05],
-        [0.03, 0.12],
-        [-0.12, 0.08],
-        [-0.21, -0.02],
-      ],
-      depth: 0.011,
-      curve: 0.3,
-    },
-    {
-      pts: [
-        [-0.21, -0.06],
-        [0.12, -0.11],
-        [0.25, 0.03],
-        [-0.04, 0.11],
-      ],
-      depth: 0.0085,
-      curve: 0.18,
-    },
-  ];
-
-  return outlines.map((spec, v) => {
-    const shape = new THREE.Shape();
-    shape.moveTo(spec.pts[0][0], spec.pts[0][1]);
-    for (let i = 1; i < spec.pts.length; i++) {
-      shape.lineTo(spec.pts[i][0], spec.pts[i][1]);
-    }
-    shape.closePath();
-
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: spec.depth,
-      bevelEnabled: true,
-      bevelThickness: spec.depth * 0.28,
-      bevelSize: 0.004,
-      bevelSegments: 2,
-    });
-
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const z = pos.getZ(i);
-      const curve = -(x * x + y * y) * spec.curve + x * y * 0.09 * (v % 2 === 0 ? 1 : -1);
-      pos.setZ(i, z + curve);
-    }
-
-    geo.center();
-    geo.computeVertexNormals();
-    return geo;
-  });
+  return createRealisticShardVariantGeometries();
 }
 
-/**
- * Thin jagged irregular amber splinter geometry shared by Tier 2 InstancedMesh (30–50 small chips).
- */
 export function createSmallChipGeometry(): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.085, -0.038);
-  shape.lineTo(0.018, -0.055);
-  shape.lineTo(0.095, -0.012);
-  shape.lineTo(0.045, 0.048);
-  shape.lineTo(-0.035, 0.056);
-  shape.lineTo(-0.078, 0.015);
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.006,
-    bevelEnabled: true,
-    bevelThickness: 0.002,
-    bevelSize: 0.0025,
-    bevelSegments: 1,
-  });
-  geo.center();
-  geo.computeVertexNormals();
-  return geo;
+  return createRealisticSmallChipGeometry();
 }
 
-/**
- * Faceted irregular crystalline sugar crumb geometry shared by Tier 3 InstancedMesh (40–80+ fine grains).
- */
 export function createSugarCrumbGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(0.022, 0);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const jitter = 0.72 + ((i * 37) % 100) * 0.0055;
-    pos.setXYZ(i, x * jitter * 1.15, y * jitter * 0.72, z * jitter * 0.95);
-  }
-  geo.computeVertexNormals();
-  return geo;
+  return createRealisticSugarCrumbGeometry();
 }
 
 let nextShardId = 1;
@@ -644,11 +253,11 @@ export function spawnFourTierShatter(
         (Math.random() - 0.5) * 5.2,
         (Math.random() - 0.5) * 5.2,
       ),
-      scale: 0.7 + Math.random() * 0.26,
+      scale: 0.46 + Math.random() * 0.19,
       tier: 0,
       variant: i % 6, // Curved large shell plate variants 0..5
       color: SHARD_COLORS[i % SHARD_COLORS.length],
-      opacity: 0.56 + Math.random() * 0.14,
+      opacity: 0.52 + Math.random() * 0.14,
       releaseDelay: Math.min(0.09, distImpact * 0.055),
       released: distImpact < 0.45,
       settled: false,
@@ -677,11 +286,11 @@ export function spawnFourTierShatter(
         (Math.random() - 0.5) * 7.2,
         (Math.random() - 0.5) * 7.2,
       ),
-      scale: 0.36 + Math.random() * 0.24,
+      scale: 0.26 + Math.random() * 0.18,
       tier: 1,
       variant: 6 + (i % 8), // Medium jagged polygon variants 6..13
       color: SHARD_COLORS[(i + 3) % SHARD_COLORS.length],
-      opacity: 0.46 + Math.random() * 0.2,
+      opacity: 0.44 + Math.random() * 0.18,
       releaseDelay: 0.05 + Math.min(0.16, distImpact * 0.09),
       released: false,
       settled: false,

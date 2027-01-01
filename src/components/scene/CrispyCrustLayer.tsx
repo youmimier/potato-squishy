@@ -7,6 +7,7 @@ import {
   CrispyShardData,
   CrustCrackCanvas,
   InstancedCrumbData,
+  computeFrostedEdgeColor,
   createShardVariantGeometries,
   createSmallChipGeometry,
   createSugarCrumbGeometry,
@@ -15,6 +16,7 @@ import {
   splitShardIntoCrumbs,
 } from '../../engine/crustFractureSystem';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
+import { classifySwipeCut } from '../../engine/cutController';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
 import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
@@ -36,8 +38,8 @@ interface CrispyCrustLayerProps {
 
 const BAG_FLOOR_Y = 0.022;
 const CORE_CENTER_Y = 0.44;
-const BAG_INNER_HALF_X = 1.01;
-const BAG_INNER_HALF_Z = 0.96;
+const BAG_INNER_HALF_X = 0.9;
+const BAG_INNER_HALF_Z = 0.85;
 
 const MAX_TIER2_INSTANCES = 80;
 const MAX_TIER3_INSTANCES = 140;
@@ -66,6 +68,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   onInteractingChange,
 }) => {
   const interactionMode = useGameStore((s) => s.interactionMode);
+  const bagTransitioning = useGameStore((s) => s.bagTransitioning);
   const variantId = useGameStore(
     (s) => s.variantByToy['crispy-sweet-potato'] ?? DEFAULT_VARIANT_ID['crispy-sweet-potato'],
   );
@@ -131,6 +134,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   const audioSettledNotifiedRef = useRef(false);
 
   const shellDownTimeRef = useRef(0);
+  const shellDownScreenRef = useRef({ x: 0, y: 0 });
   const shellDragDistRef = useRef(0);
   const shellSwipeDxRef = useRef(0);
   const shellSwipeDyRef = useRef(0);
@@ -410,18 +414,23 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       }
     };
 
-    const onUp = () => {
-      if (isPressingShellRef.current) {
-        const duration = (performance.now() - shellDownTimeRef.current) / 1000;
-        const dx = shellSwipeDxRef.current;
-        const dy = shellSwipeDyRef.current;
-        const isHorizontalSwipe =
-          duration < 0.6 &&
-          shellDragDistRef.current > 0.8 &&
-          Math.abs(dx) > Math.abs(dy) * 1.15;
+    const onUp = (ev?: PointerEvent) => {
+      if (isPressingShellRef.current && ev) {
+        const cutKind = classifySwipeCut({
+          startX: shellDownScreenRef.current.x,
+          startY: shellDownScreenRef.current.y,
+          endX: ev.clientX,
+          endY: ev.clientY,
+          durationMs: performance.now() - shellDownTimeRef.current,
+          viewportW: window.innerWidth,
+          viewportH: window.innerHeight,
+        });
 
-        if (isHorizontalSwipe && !shattered) {
+        if (cutKind === 'horizontal' && !shattered) {
           triggerPeel(lastShellHitLocalRef.current.clone(), lastShellHitWorldRef.current.clone());
+        } else if (shellDragDistRef.current > 0.25 && !shattered) {
+          // Non-qualifying swipe falls back cleanly to tactile shell-rub friction (no false cut!)
+          asmrAudio.playPlasticRub(0.35);
         }
       }
       if (isPressingShellRef.current || isSweepingRef.current) {
@@ -457,7 +466,11 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     integrityRef.current = Math.max(0, integrityRef.current - damage);
 
     const totalDamage = 1 - integrityRef.current;
-    crackCanvas.addCrackAtUV(uv.x, uv.y, force, totalDamage);
+    const forceDirUV =
+      Math.hypot(shellSwipeDxRef.current, shellSwipeDyRef.current) > 0.02
+        ? { du: shellSwipeDxRef.current, dv: shellSwipeDyRef.current }
+        : undefined;
+    crackCanvas.addCrackAtUV(uv.x, uv.y, force, totalDamage, forceDirUV);
 
     if (integrityRef.current <= 0.01) {
       triggerShatter(localPt, worldPt);
@@ -504,7 +517,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   };
 
   const handleShellPointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (interactionMode === 'orbit' || shattered) return;
+    if (interactionMode === 'orbit' || shattered || bagTransitioning) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     e.stopPropagation();
@@ -517,6 +530,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     isPressingShellRef.current = true;
     shellHoldAccumRef.current = 0;
     shellDownTimeRef.current = performance.now();
+    shellDownScreenRef.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY };
     shellDragDistRef.current = 0;
     shellSwipeDxRef.current = 0;
     shellSwipeDyRef.current = 0;
@@ -552,7 +566,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
    * Secondary Crushing (二次碾碎): clicking any Tier 0 or Tier 1 shard breaks it into finer shards + chips + sugar crumbs!
    */
   const handleShardPointerDown = (shardId: number, e: ThreeEvent<PointerEvent>) => {
-    if (interactionMode === 'orbit') return;
+    if (interactionMode === 'orbit' || bagTransitioning) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     e.stopPropagation();
@@ -1023,16 +1037,17 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
             emissive={shellEmissiveColor}
             emissiveIntensity={variant.shellEmissive ? 0.22 : 0}
             bumpMap={crackCanvas.bumpTexture}
-            bumpScale={0.058}
-            roughness={0.05}
+            bumpScale={0.056}
+            roughnessMap={crackCanvas.roughnessTexture}
+            roughness={0.88}
             metalness={0.0}
             ior={1.54}
             reflectivity={1.0}
             clearcoat={1.0}
-            clearcoatRoughness={0.025}
+            clearcoatRoughness={0.03}
             envMapIntensity={2.05}
             transparent
-            opacity={0.76}
+            opacity={0.78}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -1051,42 +1066,65 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         </mesh>
       )}
 
-      {/* Tier 0 (Large Curved Shell Plates) & Tier 1 (Medium Irregular Shards): Full Collision & Secondary Crush */}
-      {shards.map((shard) => (
-        <mesh
-          key={shard.id}
-          ref={(el) => {
-            if (el) shardMeshRefs.current.set(shard.id, el);
-            else shardMeshRefs.current.delete(shard.id);
-          }}
-          geometry={shardVariants[shard.variant % shardVariants.length]}
-          position={shard.position}
-          rotation={shard.rotation}
-          scale={shard.scale}
-          visible={shard.released}
-          castShadow
-          receiveShadow
-          renderOrder={5}
-          onPointerDown={(e) => handleShardPointerDown(shard.id, e)}
-        >
-          <meshPhysicalMaterial
-            color={tintShardColor(shard.color)}
-            emissive={tintShardColor(shard.color)}
-            emissiveIntensity={0.16}
-            roughness={0.04}
-            metalness={0.0}
-            ior={1.54}
-            reflectivity={1.0}
-            clearcoat={1.0}
-            clearcoatRoughness={0.02}
-            envMapIntensity={2.5}
-            transparent
-            opacity={shard.opacity}
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      ))}
+      {/* Tier 0 (Large Curved Shell Plates) & Tier 1 (Medium Irregular Shards): Dual-Material Glossy Face + Frosted Cross-Section Edge! */}
+      {shards.map((shard) => {
+        const faceColor = tintShardColor(shard.color);
+        const edgeColor = computeFrostedEdgeColor(faceColor);
+        return (
+          <mesh
+            key={shard.id}
+            ref={(el) => {
+              if (el) shardMeshRefs.current.set(shard.id, el);
+              else shardMeshRefs.current.delete(shard.id);
+            }}
+            geometry={shardVariants[shard.variant % shardVariants.length]}
+            position={shard.position}
+            rotation={shard.rotation}
+            scale={shard.scale}
+            visible={shard.released}
+            castShadow
+            receiveShadow
+            renderOrder={5}
+            onPointerDown={(e) => handleShardPointerDown(shard.id, e)}
+          >
+            {/* Group 0: Glossy caramelized top & bottom glazed faces */}
+            <meshPhysicalMaterial
+              attach="material-0"
+              color={faceColor}
+              emissive={faceColor}
+              emissiveIntensity={0.14}
+              roughness={0.045}
+              metalness={0.0}
+              ior={1.54}
+              reflectivity={1.0}
+              clearcoat={1.0}
+              clearcoatRoughness={0.022}
+              envMapIntensity={2.45}
+              transparent
+              opacity={shard.opacity}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+            {/* Group 1: Translucent frosted crystallized fractured cross-section rim! */}
+            <meshPhysicalMaterial
+              attach="material-1"
+              color={edgeColor}
+              emissive={edgeColor}
+              emissiveIntensity={0.08}
+              roughness={0.28}
+              metalness={0.0}
+              ior={1.52}
+              clearcoat={0.48}
+              clearcoatRoughness={0.2}
+              envMapIntensity={1.65}
+              transparent
+              opacity={Math.min(0.76, shard.opacity + 0.08)}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        );
+      })}
 
       {/* Tier 2: Small Thin Translucent Amber Chips (Single InstancedMesh Draw Call!) */}
       <instancedMesh

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import { TOY_MAP, TOYS } from '../data/toys';
 import {
   DEFAULT_TOY_MATERIAL_PRESET,
@@ -46,6 +46,8 @@ interface GameState {
   bagged: boolean;
   /** Unified packaging state machine shared across all 4 toys */
   packageState: PackageState;
+  /** True while SEALED <-> UNBAGGED bag transition animation is running (locks conflicting inputs!) */
+  bagTransitioning: boolean;
 
   /** Live transient states (not persisted) */
   crustPhase: CrustPhase;
@@ -88,6 +90,7 @@ interface GameState {
   toggleAmbience: () => void;
   toggleHaptics: () => void;
   toggleBagged: () => void;
+  setBagTransitioning: (transitioning: boolean) => void;
   setPackagePressed: (pressed: boolean) => void;
 
   setCabinetOpen: (open: boolean) => void;
@@ -158,6 +161,7 @@ export const useGameStore = create<GameState>()(
       hapticsEnabled: true,
       bagged: true,
       packageState: 'SEALED',
+      bagTransitioning: false,
 
       crustPhase: 'intact',
       crustIntegrity: 1,
@@ -370,9 +374,11 @@ export const useGameStore = create<GameState>()(
         })),
       toggleBagged: () =>
         set((state) => {
+          if (state.bagTransitioning) return state;
           const nextBagged = !state.bagged;
           return {
             bagged: nextBagged,
+            bagTransitioning: true,
             packageState: !nextBagged
               ? 'UNBAGGED'
               : state.crustPhase !== 'intact'
@@ -381,6 +387,12 @@ export const useGameStore = create<GameState>()(
             toastMessage: nextBagged ? '已重新装入透明正方形塑封袋' : '正在拆开透明塑封袋',
           };
         }),
+
+      setBagTransitioning: (bagTransitioning) => {
+        if (get().bagTransitioning !== bagTransitioning) {
+          set({ bagTransitioning });
+        }
+      },
 
       setPackagePressed: (pressed) =>
         set((state) => {
@@ -439,6 +451,73 @@ export const useGameStore = create<GameState>()(
     {
       name: 'sweet-potato-club-v2',
       version: 3,
+      storage: createJSONStorage((): StateStorage => {
+        const g = globalThis as unknown as {
+          tt?: {
+            getStorageSync?: (k: string) => unknown;
+            setStorageSync?: (k: string, v: string) => void;
+            removeStorageSync?: (k: string) => void;
+          };
+        };
+        const memFallback = new Map<string, string>();
+        return {
+          getItem: (name: string): string | null => {
+            try {
+              if (typeof g.tt?.getStorageSync === 'function') {
+                const raw = g.tt.getStorageSync(name);
+                if (typeof raw === 'string' && raw.length > 0) {
+                  JSON.parse(raw); // validate JSON integrity before hydrating!
+                  return raw;
+                }
+                return null;
+              }
+              if (typeof localStorage !== 'undefined') {
+                const raw = localStorage.getItem(name);
+                if (raw) {
+                  JSON.parse(raw);
+                  return raw;
+                }
+                return null;
+              }
+              return memFallback.get(name) ?? null;
+            } catch {
+              // Corrupted storage recovery: wipe broken payload cleanly instead of crashing boot!
+              try {
+                if (typeof g.tt?.removeStorageSync === 'function') g.tt.removeStorageSync(name);
+                else if (typeof localStorage !== 'undefined') localStorage.removeItem(name);
+              } catch {
+                // ignore cleanup errors
+              }
+              memFallback.delete(name);
+              return null;
+            }
+          },
+          setItem: (name: string, value: string): void => {
+            try {
+              if (typeof g.tt?.setStorageSync === 'function') {
+                g.tt.setStorageSync(name, value);
+                return;
+              }
+              if (typeof localStorage !== 'undefined') {
+                localStorage.setItem(name, value);
+                return;
+              }
+            } catch {
+              // Storage quota or private browsing fallback
+            }
+            memFallback.set(name, value);
+          },
+          removeItem: (name: string): void => {
+            try {
+              if (typeof g.tt?.removeStorageSync === 'function') g.tt.removeStorageSync(name);
+              else if (typeof localStorage !== 'undefined') localStorage.removeItem(name);
+            } catch {
+              // ignore
+            }
+            memFallback.delete(name);
+          },
+        };
+      }),
       migrate: (persistedState) => {
         const prev = (persistedState as Partial<GameState>) ?? {};
         return {

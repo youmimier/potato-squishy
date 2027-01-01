@@ -353,6 +353,9 @@ export const StudioScene: React.FC = () => {
           toneMappingExposure: 1.0,
           powerPreference: 'high-performance',
         }}
+        onCreated={({ gl }) => {
+          gl.localClippingEnabled = true;
+        }}
       >
         <StageRig
           onInteractingChange={handleInteractingChange}

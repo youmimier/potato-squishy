@@ -192,6 +192,57 @@ export class CrispySugarSoundEngine {
     this.bakeSampleBanks(ctx);
   }
 
+  /**
+   * Hybrid Sample-Bank Loader (P1-1):
+   * Allows dropping in real recorded dry `.m4a` / `.ogg` / `.wav` studio foley clips for any
+   * of the 5 crispy categories while keeping procedural pitch/velocity/bag-occlusion mixing
+   * and instant automatic fallback to pre-baked buffers if offline or fetch fails!
+   */
+  public async loadExternalSamplePack(pack: {
+    initialCrack?: string[];
+    largeDetach?: string[];
+    smallCollide?: string[];
+    bagCrumb?: string[];
+    secondaryCrush?: string[];
+  }): Promise<{ loaded: number; failed: number }> {
+    if (!this.ctx) return { loaded: 0, failed: 0 };
+    const ctx = this.ctx;
+    let loaded = 0;
+    let failed = 0;
+
+    const decodeList = async (urls: string[] | undefined): Promise<AudioBuffer[]> => {
+      if (!urls || urls.length === 0) return [];
+      const out: AudioBuffer[] = [];
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const arr = await res.arrayBuffer();
+          const buf = await ctx.decodeAudioData(arr);
+          out.push(buf);
+          loaded++;
+        } catch {
+          failed++;
+        }
+      }
+      return out;
+    };
+
+    const [ic, ld, sc, bc, cr] = await Promise.all([
+      decodeList(pack.initialCrack),
+      decodeList(pack.largeDetach),
+      decodeList(pack.smallCollide),
+      decodeList(pack.bagCrumb),
+      decodeList(pack.secondaryCrush),
+    ]);
+    if (ic.length > 0) this.initialCrackBank = ic;
+    if (ld.length > 0) this.largeDetachBank = ld;
+    if (sc.length > 0) this.smallCollideBank = sc;
+    if (bc.length > 0) this.bagCrumbBank = bc;
+    if (cr.length > 0) this.secondaryCrushBank = cr;
+    return { loaded, failed };
+  }
+
   public setBaggedOcclusion(bagged: boolean): void {
     if (!this.ctx || !this.plasticMuffleFilter) return;
     // Inside plastic bag: gentle ~4.6kHz film warmth occlusion; unbagged: crisper ~7.2kHz open air

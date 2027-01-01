@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { SoftBodyDeformer } from '../../engine/softBodyDeformer';
@@ -9,6 +9,7 @@ import {
 import { MaterialVisualController } from '../../engine/materialVisualController';
 import { MaterialPhysicsController } from '../../engine/materialPhysicsController';
 import { prewarmMaterialMicroTextures } from '../../engine/materialMicroTextures';
+import { classifySwipeCut, createCrossSectionSpec } from '../../engine/cutController';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
@@ -68,6 +69,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
   const setSandCrumbled = useGameStore((s) => s.setSandCrumbled);
+  const bagTransitioning = useGameStore((s) => s.bagTransitioning);
   const materialPresetId = useGameStore(
     (s) => s.materialPresets[toyId] ?? DEFAULT_TOY_MATERIAL_PRESET[toyId],
   );
@@ -84,16 +86,65 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     prewarmMaterialMicroTextures(MATERIAL_PRESETS.map((p) => p.materialId));
   }, []);
 
+  const geometry = useMemo(() => createToyGeometry(toyId, variant), [toyId, variant]);
+  const textures = useMemo(() => createMicroSurfaceTextures(toyId, variant), [toyId, variant]);
+  const deformer = useMemo(() => new SoftBodyDeformer(geometry, 0.016), [geometry]);
+
+  // Real 3D Vertical Cut (P0-3): Dual-Half Clipped Split + Contoured Cross-Section Caps!
+  const [cutVisualActive, setCutVisualActive] = useState(false);
+  const cutTargetRef = useRef(0);
+  const cutProgressRef = useRef(0);
+  const cutHoldRemainingRef = useRef(0);
+  const leftHalfRef = useRef<THREE.Group>(null);
+  const rightHalfRef = useRef<THREE.Group>(null);
+  const swipeStartRef = useRef({ x: 0, y: 0, t: 0 });
+  const leftClipPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0), []);
+  const rightClipPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(1, 0, 0), 0), []);
+  const crossSection = useMemo(() => createCrossSectionSpec(toyId, geometry), [toyId, geometry]);
+  const splitHalfMaterials = useMemo(() => {
+    const baseColor = variant.palette.primary;
+    const common = {
+      vertexColors: true,
+      map: textures.map,
+      normalMap: textures.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: textures.roughnessMap,
+      roughness: toyId === 'peach-jelly' ? 0.14 : 0.72,
+      metalness: 0.0,
+      clearcoat: toyId === 'peach-jelly' ? 0.65 : 0.14,
+      side: THREE.DoubleSide,
+      color: textures.map ? '#FFFFFF' : baseColor,
+    };
+    return {
+      left: new THREE.MeshPhysicalMaterial({ ...common, clippingPlanes: [leftClipPlane] }),
+      right: new THREE.MeshPhysicalMaterial({ ...common, clippingPlanes: [rightClipPlane] }),
+    };
+  }, [textures, toyId, variant.palette.primary, leftClipPlane, rightClipPlane]);
+
+  useEffect(() => {
+    return () => {
+      crossSection.map.dispose();
+      crossSection.capGeometry.dispose();
+      splitHalfMaterials.left.dispose();
+      splitHalfMaterials.right.dispose();
+    };
+  }, [crossSection, splitHalfMaterials]);
+
+  const triggerVerticalCut = () => {
+    if (coveredByCrust || sandCompactionLiveRef.current >= 0.75) return;
+    cutTargetRef.current = 1;
+    cutHoldRemainingRef.current = 3.2;
+    setCutVisualActive(true);
+    asmrAudio.playSlice();
+    asmrAudio.triggerHaptic([10, 18]);
+  };
+
   // Tiered kinetic sand particle queue + live 0..1 collapse & sculptable mound mesh ref
   const sandBurstQueueRef = useRef<SandBurstRequest[]>([]);
   const sandPileHeightRef = useRef(0);
   const sandCompactionLiveRef = useRef(0);
   const sandMoundMeshRef = useRef<THREE.Mesh | null>(null);
   const lastSandEmitMsRef = useRef(0);
-
-  const geometry = useMemo(() => createToyGeometry(toyId, variant), [toyId, variant]);
-  const textures = useMemo(() => createMicroSurfaceTextures(toyId, variant), [toyId, variant]);
-  const deformer = useMemo(() => new SoftBodyDeformer(geometry, 0.016), [geometry]);
 
   // Persistent MaterialVisualController (ZERO material remount flicker when switching materials!)
   const visualController = useMemo(
@@ -186,6 +237,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       sandCompactionLiveRef.current = 0;
       sandBurstQueueRef.current = [];
       sandPileHeightRef.current = 0;
+      cutTargetRef.current = 0;
+      cutProgressRef.current = 0;
+      setCutVisualActive(false);
       if (meshRef.current) meshRef.current.visible = true;
       deformer.reset(true);
     }
@@ -197,9 +251,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       burstQueueRef.current.push({
         id: burstSeqRef.current++,
         kind: 'honey',
-        origin: new THREE.Vector3(0, 1.05, 0.35),
-        normal: new THREE.Vector3(0, 1, 0.3).normalize(),
-        intensity: 1.0,
+        origin: new THREE.Vector3(0, 0.24, 0.18),
+        normal: new THREE.Vector3(0, 0.85, 0.35).normalize(),
+        intensity: 0.72,
       });
     }
   }, [shatterPopCount, deformer]);
@@ -238,7 +292,16 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         sandCompaction: +physicsController.sandCompaction.toFixed(3),
         sandPileHeight: +sandPileHeightRef.current.toFixed(4),
         activeSlimeStrands: physicsController.slimeStrands.filter((s) => s.active).length,
+        cutProgress: +cutProgressRef.current.toFixed(3),
       }),
+      triggerVerticalCut,
+      measureSurfaceField: () => {
+        const t0 = performance.now();
+        if (meshRef.current && surfaceFieldRef) {
+          surfaceFieldRef.current.updateFromMesh(meshRef.current, null);
+        }
+        return +(performance.now() - t0).toFixed(3);
+      },
       selectMaterial: (id: keyof typeof MATERIAL_PRESET_MAP) => {
         useGameStore.getState().selectMaterialPreset(id);
       },
@@ -305,7 +368,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   };
 
   useEffect(() => {
-    const finishDrag = () => {
+    const finishDrag = (ev?: PointerEvent) => {
       if (!isHoldingRef.current) return;
       isHoldingRef.current = false;
       activePointerIdRef.current = null;
@@ -316,6 +379,22 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       setPackagePressed(false);
       setActivelyPlaying(false);
       onToyDragStateChange(false);
+
+      // Evaluate deliberate fast vertical cut swipe (CutController P0-3)
+      if (ev && !useGameStore.getState().bagTransitioning) {
+        const cutKind = classifySwipeCut({
+          startX: swipeStartRef.current.x,
+          startY: swipeStartRef.current.y,
+          endX: ev.clientX,
+          endY: ev.clientY,
+          durationMs: performance.now() - swipeStartRef.current.t,
+          viewportW: window.innerWidth,
+          viewportH: window.innerHeight,
+        });
+        if (cutKind === 'vertical') {
+          triggerVerticalCut();
+        }
+      }
 
       const presetNow = activePresetRef.current;
       const releaseEnergy = deformer.applyReleaseBounce(physics, presetNow);
@@ -373,14 +452,25 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   ]);
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (interactionMode === 'orbit' || coveredByCrust) return;
+    if (interactionMode === 'orbit' || coveredByCrust || bagTransitioning) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    // Pressing closes any open vertical cut smoothly so squishing resumes naturally
+    if (cutTargetRef.current > 0) {
+      cutTargetRef.current = 0;
+    }
 
     e.stopPropagation();
     markInteracted();
 
     const mesh = meshRef.current;
     if (!mesh) return;
+
+    swipeStartRef.current = {
+      x: e.nativeEvent.clientX,
+      y: e.nativeEvent.clientY,
+      t: performance.now(),
+    };
 
     isHoldingRef.current = true;
     activePointerIdRef.current = e.pointerId;
@@ -464,7 +554,51 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     sandCompactionLiveRef.current = compaction;
     setSandCrumbled(materialPresetId === 'kinetic-sand' && compaction >= 0.78);
     const fullyCrumbled = materialPresetId === 'kinetic-sand' && compaction >= 0.94;
-    mesh.visible = !fullyCrumbled;
+
+    // Smoothly animate 3D Dual-Half Vertical Cut split & update world-space clipping planes!
+    if (cutTargetRef.current === 1 && cutProgressRef.current >= 0.88) {
+      cutHoldRemainingRef.current -= dt;
+      if (cutHoldRemainingRef.current <= 0) {
+        cutTargetRef.current = 0;
+      }
+    }
+    const cutTarget = fullyCrumbled ? 0 : cutTargetRef.current;
+    if (Math.abs(cutTarget - cutProgressRef.current) > 0.002) {
+      cutProgressRef.current += (cutTarget - cutProgressRef.current) * Math.min(1, dt * 8.5);
+      if (cutTarget === 0 && cutProgressRef.current < 0.01) {
+        cutProgressRef.current = 0;
+        setCutVisualActive(false);
+      }
+    }
+    const splitP = cutProgressRef.current;
+    const showingSplit = splitP > 0.008 && !fullyCrumbled;
+    mesh.visible = !fullyCrumbled && !showingSplit;
+
+    if (showingSplit && leftHalfRef.current && rightHalfRef.current) {
+      const ease = 1 - Math.pow(1 - splitP, 3);
+      const dx = crossSection.maxHalfSplitX * ease;
+      const tilt = 0.34 * ease;
+      // Hinge open outward from the bottom belly so the freshly cut golden center faces the camera!
+      leftHalfRef.current.position.set(-dx, ease * 0.045, 0);
+      leftHalfRef.current.rotation.set(0, 0, tilt);
+      rightHalfRef.current.position.set(dx, ease * 0.045, 0);
+      rightHalfRef.current.rotation.set(0, 0, -tilt);
+
+      leftHalfRef.current.updateMatrixWorld(true);
+      rightHalfRef.current.updateMatrixWorld(true);
+
+      const leftWorldOrigin = new THREE.Vector3().setFromMatrixPosition(leftHalfRef.current.matrixWorld);
+      const leftAxisX = new THREE.Vector3(-1, 0, 0)
+        .transformDirection(leftHalfRef.current.matrixWorld)
+        .normalize();
+      leftClipPlane.setFromNormalAndCoplanarPoint(leftAxisX, leftWorldOrigin);
+
+      const rightWorldOrigin = new THREE.Vector3().setFromMatrixPosition(rightHalfRef.current.matrixWorld);
+      const rightAxisX = new THREE.Vector3(1, 0, 0)
+        .transformDirection(rightHalfRef.current.matrixWorld)
+        .normalize();
+      rightClipPlane.setFromNormalAndCoplanarPoint(rightAxisX, rightWorldOrigin);
+    }
     if (fullyCrumbled && isHoldingRef.current) {
       isHoldingRef.current = false;
       activePointerIdRef.current = null;
@@ -624,6 +758,34 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
           receiveShadow
           onPointerDown={handlePointerDown}
         />
+
+        {/* Real 3D Vertical Cut Dual-Half Split + Exact Vertex-Fitted Contoured Cross-Section Caps (P0-3!) */}
+        {cutVisualActive && (
+          <group name="VerticalCutHalves" onPointerDown={handlePointerDown}>
+            <group ref={leftHalfRef}>
+              <mesh geometry={geometry} material={splitHalfMaterials.left} castShadow receiveShadow />
+              <mesh position={[-0.002, 0, 0]} geometry={crossSection.capGeometry}>
+                <meshStandardMaterial
+                  map={crossSection.map}
+                  roughness={toyId === 'peach-jelly' ? 0.18 : 0.46}
+                  metalness={0.0}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            </group>
+            <group ref={rightHalfRef}>
+              <mesh geometry={geometry} material={splitHalfMaterials.right} castShadow receiveShadow />
+              <mesh position={[0.002, 0, 0]} geometry={crossSection.capGeometry}>
+                <meshStandardMaterial
+                  map={crossSection.map}
+                  roughness={toyId === 'peach-jelly' ? 0.18 : 0.46}
+                  metalness={0.0}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            </group>
+          </group>
+        )}
 
         {/* Dedicated Dynamic Material Internal Structures (Jelly Flow, Crystal Bubbles, Multi-Strand Slime!) */}
         <MaterialInternalStructure

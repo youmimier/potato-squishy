@@ -217,6 +217,30 @@ class AsmrAudioEngine {
     }
   }
 
+  /** Suspend Web Audio cleanly on tab background / mobile WebView hide */
+  public suspend(): void {
+    if (!this.ctx) return;
+    if (this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  /** Resume Web Audio cleanly on foreground return / first gesture unlock */
+  public resume(): void {
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  /** P1-1 Hybrid ASMR loader: preload real recorded foley clips with automatic procedural fallback */
+  public async loadCrispyExternalSamplePack(
+    urls: Parameters<CrispySugarSoundEngine['loadExternalSamplePack']>[0],
+  ): Promise<{ loaded: number; failed: number }> {
+    this.ensureCrispyReady();
+    return this.crispyEngine.loadExternalSamplePack(urls);
+  }
+
   private startAmbience(): void {
     if (!this.ctx || !this.masterGain || this.ambienceNodes) return;
     const now = this.ctx.currentTime;

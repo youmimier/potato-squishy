@@ -69,6 +69,7 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
 }) => {
   const resetSignal = useGameStore((s) => s.resetSignal);
   const currentToyId = useGameStore((s) => s.currentToyId);
+  const setBagTransitioning = useGameStore((s) => s.setBagTransitioning);
   const activeMaterialId = useGameStore(
     (s) => s.materialPresets[s.currentToyId] ?? DEFAULT_TOY_MATERIAL_PRESET[s.currentToyId],
   );
@@ -273,10 +274,11 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
     if (Math.abs(targetUnbag - prevUnbag) > 0.001) {
       const rate = bagged ? 6.5 : 4.2;
       unbagProgressRef.current += (targetUnbag - prevUnbag) * Math.min(1, dt * rate);
-      if (Math.abs(targetUnbag - unbagProgressRef.current) < 0.003) {
+      if (Math.abs(targetUnbag - unbagProgressRef.current) < 0.008) {
         unbagProgressRef.current = targetUnbag;
       }
     }
+    setBagTransitioning(Math.abs(targetUnbag - unbagProgressRef.current) > 0.02);
 
     const p = unbagProgressRef.current;
     const ease = 1 - Math.pow(1 - p, 3); // smooth cubic peel
