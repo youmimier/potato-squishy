@@ -89,6 +89,8 @@ function bootstrapDouyinMiniGame(): void {
   const hudCapturedIds = new Set<number>();
 
   const onStart = (x: number, y: number, id: number, count: number, x2?: number, y2?: number) => {
+    // Explicitly unlock/resume audio context on every user gesture for iOS & Douyin runtimes
+    asmrAudio.resume();
     if (count === 1 && hudRef?.handleTouchStart(x, y, id)) {
       hudCapturedIds.add(id);
       return;
@@ -153,8 +155,9 @@ function bootstrapDouyinMiniGame(): void {
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
     window.addEventListener('resize', () => {
-      const nw = window.innerWidth;
-      const nh = window.innerHeight;
+      const parent = mainCanvas.parentElement;
+      const nw = Math.round(parent && parent.clientWidth > 0 ? parent.clientWidth : window.innerWidth);
+      const nh = Math.round(parent && parent.clientHeight > 0 ? parent.clientHeight : window.innerHeight);
       mainCanvas.style.width = `${nw}px`;
       mainCanvas.style.height = `${nh}px`;
       hudRef?.resize(nw, nh);
@@ -185,7 +188,7 @@ function bootstrapDouyinMiniGame(): void {
     }
     rafId = requestAnimationFrame(loop);
     const now = performance.now();
-    const dt = (now - lastTime) / 1000;
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     platform.tick();
     hudRef?.tick(dt);
@@ -216,6 +219,13 @@ function bootstrapDouyinMiniGame(): void {
   tt?.onShow?.(resumeRuntime);
   tt?.onAudioInterruptionBegin?.(() => asmrAudio.suspend());
   tt?.onAudioInterruptionEnd?.(() => asmrAudio.resume());
+
+  if (typeof document !== 'undefined' && !tt) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseRuntime();
+      else resumeRuntime();
+    });
+  }
 
   rafId = requestAnimationFrame(loop);
 }

@@ -287,12 +287,11 @@ export class MinigameHud {
     const padX = 12;
     const availRight = w - layout.capsuleReserveRight;
 
-    // Compact action circles right next to capsule: Mute + Record Video
+    // Clean compact top bar: Toy Header Pill + Mute Circle (no redundant buttons, never stretches on wide screens!)
     const btnSize = 34;
-    const recBtnW = this.platform.recordState === 'recording' ? 76 : 66;
-    const recX = Math.max(padX + 150, availRight - recBtnW);
-    const muteX = recX - btnSize - 6;
-    const pillW = Math.max(120, muteX - padX - 8);
+    const maxPillW = Math.min(228, Math.max(150, availRight - padX - btnSize - 10));
+    const pillW = maxPillW;
+    const muteX = Math.min(availRight - btnSize, padX + pillW + 8);
 
     // Left Toy Header Pill
     this.drawGlassPill(ctx, padX, topY, pillW, barH, barH / 2);
@@ -361,30 +360,6 @@ export class MinigameHud {
       h: btnSize,
       onTap: () => {
         useGameStore.getState().toggleMuted();
-      },
-    });
-
-    // Douyin Native Screen Record Button (`拍视频` / `● 00:xx`)
-    const isRec = this.platform.recordState === 'recording';
-    this.drawGlassPill(ctx, recX, cyTop, recBtnW, btnSize, btnSize / 2, isRec, isRec ? '#FFE4E6' : undefined);
-    ctx.fillStyle = isRec ? '#DC2626' : '#C2592B';
-    ctx.beginPath();
-    ctx.arc(recX + 14, cyTop + btnSize / 2, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = isRec ? '#B91C1C' : '#5D3C2A';
-    ctx.font = `700 11px ${FONT_FAMILY}`;
-    ctx.textAlign = 'left';
-    const recLabel = isRec
-      ? `00:${String(this.platform.recordElapsedSec).padStart(2, '0')}`
-      : '拍抖音';
-    ctx.fillText(recLabel, recX + 23, cyTop + btnSize / 2 + 1);
-    this.hitZones.push({
-      x: recX,
-      y: cyTop,
-      w: recBtnW,
-      h: btnSize,
-      onTap: () => {
-        this.platform.toggleRecording();
       },
     });
 

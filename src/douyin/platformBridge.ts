@@ -91,9 +91,12 @@ export class DouyinPlatformBridge {
       return { width, height, dpr, topBarY, topBarHeight, capsuleReserveRight, bottomSafePad };
     }
 
-    // Browser preview fallback (9:16 portrait or viewport)
-    const width = typeof window !== 'undefined' ? window.innerWidth : 390;
-    const height = typeof window !== 'undefined' ? window.innerHeight : 844;
+    // Browser preview fallback: bind cleanly to `#douyin-canvas` 9:16 phone stage if present
+    const el =
+      typeof document !== 'undefined' ? document.getElementById('douyin-canvas') : null;
+    const rect = el && el.clientWidth > 0 && el.clientHeight > 0 ? el.getBoundingClientRect() : null;
+    const width = Math.round(rect ? rect.width : typeof window !== 'undefined' ? window.innerWidth : 390);
+    const height = Math.round(rect ? rect.height : typeof window !== 'undefined' ? window.innerHeight : 844);
     const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
     return {
       width,

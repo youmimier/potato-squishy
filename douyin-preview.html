@@ -16,25 +16,48 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #efe5d8;
+        background: radial-gradient(circle at 50% 35%, #f2e8dc 0%, #dfd0be 100%);
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .phone-stage {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #efe5d8;
+      }
+      /* On desktop screens, display inside an authentic 9:16 mobile Douyin frame! */
+      @media (min-width: 540px) {
+        .phone-stage {
+          height: min(94vh, 880px);
+          width: calc(min(94vh, 880px) * 9 / 16);
+          max-width: 96vw;
+          border-radius: 32px;
+          box-shadow:
+            0 24px 70px rgba(74, 48, 30, 0.22),
+            0 0 0 6px rgba(255, 250, 244, 0.72),
+            0 0 0 7px rgba(139, 92, 67, 0.16);
+        }
       }
       #douyin-canvas {
         display: block;
-        width: 100vw;
-        height: 100vh;
+        width: 100%;
+        height: 100%;
       }
       /* Simulated Douyin top-right capsule outline for visual safe-area verification */
       .douyin-capsule-mock {
-        position: fixed;
+        position: absolute;
         top: 16px;
         right: 10px;
         width: 82px;
         height: 32px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.72);
+        background: rgba(255, 255, 255, 0.76);
         border: 1px solid rgba(0, 0, 0, 0.14);
         display: flex;
         align-items: center;
@@ -53,8 +76,10 @@
     </style>
   </head>
   <body>
-    <canvas id="douyin-canvas"></canvas>
-    <div class="douyin-capsule-mock" aria-hidden="true"><span>•••</span><i></i><span>◎</span></div>
+    <div class="phone-stage">
+      <canvas id="douyin-canvas"></canvas>
+      <div class="douyin-capsule-mock" aria-hidden="true"><span>•••</span><i></i><span>◎</span></div>
+    </div>
     <script src="./minigame/adapter.js"></script>
     <script src="./minigame/bundle.js"></script>
   </body>

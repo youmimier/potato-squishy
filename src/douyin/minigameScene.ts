@@ -99,7 +99,9 @@ export class MinigameScene {
   // Orthographic HUD overlay scene (single-canvas Douyin compatible!)
   private readonly hudScene: THREE.Scene;
   private readonly hudCamera: THREE.OrthographicCamera;
-  private readonly hudTexture: THREE.CanvasTexture;
+  private hudTexture: THREE.CanvasTexture;
+  private readonly hudQuadMat: THREE.MeshBasicMaterial;
+  private readonly hudCanvasRef: HTMLCanvasElement;
 
   private width: number;
   private height: number;
@@ -227,6 +229,8 @@ export class MinigameScene {
   private readonly shellMesh: THREE.Mesh;
   private readonly shardVariantGeos: THREE.BufferGeometry[];
   private readonly shardMat: THREE.MeshPhysicalMaterial;
+  private readonly chipMat: THREE.MeshPhysicalMaterial;
+  private readonly crumbMat: THREE.MeshPhysicalMaterial;
   private readonly smallChipGeo: THREE.BufferGeometry;
   private readonly sugarCrumbGeo: THREE.BufferGeometry;
   private readonly chipInst: THREE.InstancedMesh;
@@ -271,9 +275,10 @@ export class MinigameScene {
   ) {
     this.width = width;
     this.height = height;
-    this.dpr = Math.min(1.5, dpr);
+    this.dpr = Math.min(2, dpr);
+    this.hudCanvasRef = hudCanvas;
 
-    // 1. WebGLRenderer directly bound to Douyin main onscreen canvas
+    // 1. WebGLRenderer directly bound to Douyin main onscreen canvas (100% Web Studio quality!)
     this.renderer = new THREE.WebGLRenderer({
       canvas: mainCanvas,
       antialias: true,
@@ -282,8 +287,9 @@ export class MinigameScene {
     });
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(width, height, false);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.autoClear = false;
@@ -291,38 +297,41 @@ export class MinigameScene {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#EFE5D8');
 
-    // 2. Portrait-adapted studio camera
-    this.camera = new THREE.PerspectiveCamera(32, width / Math.max(1, height), 0.1, 40);
+    // 2. Portrait-adapted studio camera (matches Web StudioScene fov=31!)
+    this.camera = new THREE.PerspectiveCamera(31, width / Math.max(1, height), 0.1, 40);
     this.setupPortraitCamera();
 
-    // 3. Studio lights + baked procedural PMREM softbox reflections (zero external HDRI!)
+    // 3. Studio lights + baked procedural PMREM softbox reflections (100% Web Lightformer parity!)
     this.setupStudioLighting();
 
-    // 4. Warm cream tabletop
+    // 4. Warm cream paper-linen studio tabletop + silky feathered contact shadow (zero hard ring!)
+    const tabletopMap = this.createTabletopTexture();
     this.tabletopMat = new THREE.MeshStandardMaterial({
-      color: '#F3EAE0',
-      roughness: 0.95,
+      map: tabletopMap,
+      color: '#FFFFFF',
+      roughness: 0.96,
       metalness: 0.0,
     });
-    const table = new THREE.Mesh(new THREE.CircleGeometry(14, 48), this.tabletopMat);
+    const table = new THREE.Mesh(new THREE.CircleGeometry(14, 64), this.tabletopMat);
     table.rotation.x = -Math.PI / 2;
     table.position.y = -0.004;
     table.receiveShadow = true;
     this.stageGroup.add(table);
 
-    // Soft grounded shadow disc under bag
-    const shadowDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(1.55, 36),
+    // Feathered radial soft contact shadow beneath food & bag (replaces harsh flat circle!)
+    const contactShadowMap = this.createSoftContactShadowTexture();
+    const shadowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.5, 3.1),
       new THREE.MeshBasicMaterial({
-        color: '#6B4D36',
+        map: contactShadowMap,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.44,
         depthWrite: false,
       }),
     );
-    shadowDisc.rotation.x = -Math.PI / 2;
-    shadowDisc.position.y = 0.001;
-    this.stageGroup.add(shadowDisc);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = 0.002;
+    this.stageGroup.add(shadowPlane);
 
     // 5. Unified Transparent Square Plastic Bag
     this.filmMaps = createPlasticFilmMaps();
@@ -408,38 +417,79 @@ export class MinigameScene {
     this.shellMat = new THREE.MeshPhysicalMaterial({
       map: this.crackCanvas.colorTexture,
       bumpMap: this.crackCanvas.bumpTexture,
-      bumpScale: 0.06,
-      roughness: 0.14,
+      bumpScale: 0.058,
+      roughness: 0.05,
       metalness: 0.0,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.08,
-      transmission: 0.25,
-      thickness: 0.4,
-      ior: 1.52,
+      ior: 1.54,
+      reflectivity: 1.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.025,
+      envMapIntensity: 2.05,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.76,
+      side: THREE.DoubleSide,
     });
     this.shellMesh = new THREE.Mesh(this.shellGeo, this.shellMat);
     this.shellMesh.castShadow = true;
+    this.shellMesh.receiveShadow = true;
     this.shellMesh.renderOrder = 4;
 
     this.shardVariantGeos = createShardVariantGeometries();
     this.shardMat = new THREE.MeshPhysicalMaterial({
-      color: '#D9862B',
-      roughness: 0.16,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.09,
+      color: '#D87A20',
+      emissive: '#A84208',
+      emissiveIntensity: 0.16,
+      roughness: 0.04,
+      metalness: 0.0,
+      ior: 1.54,
+      reflectivity: 1.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.5,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.74,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.chipMat = new THREE.MeshPhysicalMaterial({
+      color: '#DF8A2E',
+      emissive: '#A84208',
+      emissiveIntensity: 0.18,
+      roughness: 0.05,
+      metalness: 0.0,
+      ior: 1.54,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      envMapIntensity: 2.4,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.crumbMat = new THREE.MeshPhysicalMaterial({
+      color: '#E59D44',
+      emissive: '#B8520E',
+      emissiveIntensity: 0.22,
+      roughness: 0.1,
+      metalness: 0.0,
+      ior: 1.52,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 2.2,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
     });
     this.smallChipGeo = createSmallChipGeometry();
     this.sugarCrumbGeo = createSugarCrumbGeometry();
-    this.chipInst = new THREE.InstancedMesh(this.smallChipGeo, this.shardMat, 96);
+    this.chipInst = new THREE.InstancedMesh(this.smallChipGeo, this.chipMat, 96);
     this.chipInst.count = 0;
     this.chipInst.frustumCulled = false;
-    this.crumbInst = new THREE.InstancedMesh(this.sugarCrumbGeo, this.shardMat, 140);
+    this.chipInst.renderOrder = 5;
+    this.crumbInst = new THREE.InstancedMesh(this.sugarCrumbGeo, this.crumbMat, 140);
     this.crumbInst.count = 0;
     this.crumbInst.frustumCulled = false;
+    this.crumbInst.renderOrder = 5;
 
     this.crispyGroup.add(this.shellMesh, this.chipInst, this.crumbInst);
     this.toyRotGroup.add(this.crispyGroup);
@@ -451,15 +501,13 @@ export class MinigameScene {
     this.hudTexture.colorSpace = THREE.SRGBColorSpace;
     this.hudTexture.minFilter = THREE.LinearFilter;
     this.hudTexture.magFilter = THREE.LinearFilter;
-    const hudQuad = new THREE.Mesh(
-      new THREE.PlaneGeometry(2, 2),
-      new THREE.MeshBasicMaterial({
-        map: this.hudTexture,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-      }),
-    );
+    this.hudQuadMat = new THREE.MeshBasicMaterial({
+      map: this.hudTexture,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const hudQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.hudQuadMat);
     hudQuad.renderOrder = 999;
     this.hudScene.add(hudQuad);
 
@@ -499,49 +547,108 @@ export class MinigameScene {
     this.camera.lookAt(this.target);
   }
 
+  private createTabletopTexture(): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#F3EBE0';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 6000; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,252,246,0.28)' : 'rgba(196,176,154,0.14)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 4);
+    return tex;
+  }
+
+  private createSoftContactShadowTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const cx = size / 2;
+    const cy = size / 2;
+    const grad = ctx.createRadialGradient(cx, cy, 18, cx, cy, size * 0.46);
+    grad.addColorStop(0.0, 'rgba(74, 52, 36, 0.82)');
+    grad.addColorStop(0.38, 'rgba(74, 52, 36, 0.44)');
+    grad.addColorStop(0.72, 'rgba(74, 52, 36, 0.12)');
+    grad.addColorStop(1.0, 'rgba(74, 52, 36, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private setupStudioLighting(): void {
-    this.scene.add(new THREE.AmbientLight('#FFFBF5', 0.52));
-    this.scene.add(new THREE.HemisphereLight('#FFFDF9', '#D6C2AC', 0.52));
+    // 100% matched with Web StudioScene.tsx food-photography lighting!
+    this.scene.add(new THREE.AmbientLight('#FFFBF5', 0.48));
+    this.scene.add(new THREE.HemisphereLight('#FFFDF9', '#D6C2AC', 0.5));
 
     const key = new THREE.DirectionalLight('#FFF9F0', 1.48);
-    key.position.set(-3.6, 5.2, 3.6);
+    key.position.set(-3.8, 5.2, 3.6);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
+    key.shadow.radius = 4;
     key.shadow.camera.near = 1;
     key.shadow.camera.far = 16;
-    key.shadow.camera.left = -2.8;
-    key.shadow.camera.right = 2.8;
-    key.shadow.camera.top = 2.8;
-    key.shadow.camera.bottom = -2.8;
-    key.shadow.bias = -0.0003;
+    key.shadow.camera.left = -3.0;
+    key.shadow.camera.right = 3.0;
+    key.shadow.camera.top = 3.0;
+    key.shadow.camera.bottom = -3.0;
+    key.shadow.bias = -0.00025;
     this.scene.add(key);
 
     const fill = new THREE.DirectionalLight('#F8EDE0', 0.56);
-    fill.position.set(4.2, 3.0, 2.4);
+    fill.position.set(4.4, 3.0, 2.4);
     this.scene.add(fill);
 
-    const rim = new THREE.DirectionalLight('#FFFDF8', 0.85);
-    rim.position.set(0.6, 3.4, -4.4);
+    const rim = new THREE.DirectionalLight('#FFFDF8', 0.84);
+    rim.position.set(0.6, 3.4, -4.5);
     this.scene.add(rim);
 
-    // Bake lightweight softbox studio environment via PMREMGenerator (zero drei dependency!)
+    // Exact Web <Environment resolution={256}><Lightformer ... /></Environment> equivalent:
+    // Dark studio surround + 3 slender HDR strip-softboxes for crisp specular highlights & deep 3D contrast!
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color('#EAE2D8');
-    const panelMat1 = new THREE.MeshBasicMaterial({ color: '#FFFFFF' });
-    const panelMat2 = new THREE.MeshBasicMaterial({ color: '#FFFBF2' });
-    const p1 = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 6.2), panelMat1);
-    p1.position.set(-4.5, 3.8, 3.0);
-    p1.lookAt(0, 0, 0);
-    const p2 = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 2.0), panelMat2);
-    p2.position.set(0.5, 5.6, -2.5);
-    p2.lookAt(0, 0, 0);
-    const p3 = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 4.0), panelMat2);
-    p3.position.set(5.0, 2.6, 1.8);
-    p3.lookAt(0, 0, 0);
+    envScene.background = new THREE.Color('#14100D');
+
+    const mat1 = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
+    mat1.color.setRGB(2.45, 2.45, 2.45);
+    const p1 = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 5.8), mat1);
+    p1.position.set(-4.6, 3.8, 3.0);
+    p1.rotation.set(0, Math.PI / 3.2, 0);
+
+    const mat2 = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
+    mat2.color.setRGB(1.95, 1.93, 1.88);
+    const p2 = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 1.1), mat2);
+    p2.position.set(0.5, 5.8, -2.6);
+    p2.rotation.set(Math.PI / 2.4, 0, 0.25);
+
+    const mat3 = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
+    mat3.color.setRGB(1.05, 1.0, 0.94);
+    const p3 = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.8), mat3);
+    p3.position.set(5.2, 2.6, 1.8);
+    p3.rotation.set(0, -Math.PI / 2.6, 0);
+
     envScene.add(p1, p2, p3);
     const envRT = pmrem.fromScene(envScene, 0.04);
     this.scene.environment = envRT.texture;
+    p1.geometry.dispose();
+    p2.geometry.dispose();
+    p3.geometry.dispose();
+    mat1.dispose();
+    mat2.dispose();
+    mat3.dispose();
     pmrem.dispose();
   }
 
@@ -602,24 +709,75 @@ export class MinigameScene {
       normalMap: maps.normalMap,
       normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.22,
+      metalness: 0.0,
       ior: 1.48,
       clearcoat: 0.8,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.4,
       transparent: true,
-      opacity: 0.24,
+      opacity: 1.0,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    backMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uOpacityScale = opacityRef;
+      shader.fragmentShader = `uniform float uOpacityScale;\n` + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `
+        {
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(vViewPosition);
+          float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+          float fresnel = pow(1.0 - ndotv, 2.5);
+          float specLum = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+          float glint = smoothstep(0.28, 0.85, specLum);
+          vec3 outRgb = mix(vec3(0.955, 0.94, 0.92), vec3(1.0), glint);
+          float alpha = clamp(0.045 + fresnel * 0.14 + glint * 0.28, 0.03, 0.38);
+          gl_FragColor = vec4(outRgb, alpha * uOpacityScale);
+        }
+        #include <dithering_fragment>
+        `,
+      );
+    };
 
     const sealMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#F7F1E8'),
       normalMap: maps.normalMap,
-      normalScale: new THREE.Vector2(1.2, 1.2),
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: maps.roughnessMap,
       roughness: 0.36,
+      metalness: 0.0,
+      ior: 1.48,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.5,
       transparent: true,
-      opacity: 0.38,
+      opacity: 1.0,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    sealMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSealMask = { value: maps.sealMaskMap };
+      shader.uniforms.uOpacityScale = opacityRef;
+      shader.fragmentShader =
+        `uniform sampler2D uSealMask;\nuniform float uOpacityScale;\n` + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `
+        {
+          float seal = texture2D(uSealMask, vNormalMapUv).r;
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(vViewPosition);
+          float fresnel = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.2);
+          vec3 outRgb = mix(vec3(0.96, 0.945, 0.925), vec3(1.0), seal * 0.65 + fresnel * 0.3);
+          float alpha = clamp(seal * 0.36 + fresnel * 0.12, 0.0, 0.56);
+          gl_FragColor = vec4(outRgb, alpha * uOpacityScale);
+        }
+        #include <dithering_fragment>
+        `,
+      );
+    };
 
     return { frontMat, backMat, sealMat };
   }
@@ -731,9 +889,9 @@ export class MinigameScene {
     const isDefault = materialId === DEFAULT_TOY_MATERIAL_PRESET[toyId];
     const storeState = useGameStore.getState();
 
-    // Update studio backdrop & tabletop tint
+    // Update studio backdrop & tabletop tint (matches Web StudioTabletopStage tint=studioBgTop!)
     this.scene.background = new THREE.Color(variant.palette.studioBgTop);
-    this.tabletopMat.color.set(variant.palette.studioBgBottom);
+    this.tabletopMat.color.set(variant.palette.studioBgTop);
 
     this.potatoRotY =
       toyId === 'roasted-sweet-potato' || toyId === 'crispy-sweet-potato' ? 0.58 : 0;
@@ -872,7 +1030,10 @@ export class MinigameScene {
     this.crustShattered = false;
     this.shellMesh.visible = enabled;
     this.shellMat.color.set(tintHex);
-    this.shardMat.color.set('#D9862B').multiply(new THREE.Color(tintHex));
+    const tintCol = new THREE.Color(tintHex);
+    this.shardMat.color.set('#D87A20').multiply(tintCol);
+    this.chipMat.color.set('#DF8A2E').multiply(tintCol);
+    this.crumbMat.color.set('#E59D44').multiply(tintCol);
     this.crackCanvas.clear();
     this.shellDeformer.reset(false);
     if (enabled) {
@@ -1259,6 +1420,14 @@ export class MinigameScene {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
     this.setupPortraitCamera();
+    // Rebuild HUD texture after canvas resize so WebGL never stretches stale dimensions!
+    this.hudTexture.dispose();
+    this.hudTexture = new THREE.CanvasTexture(this.hudCanvasRef);
+    this.hudTexture.colorSpace = THREE.SRGBColorSpace;
+    this.hudTexture.minFilter = THREE.LinearFilter;
+    this.hudTexture.magFilter = THREE.LinearFilter;
+    this.hudQuadMat.map = this.hudTexture;
+    this.hudQuadMat.needsUpdate = true;
   }
 
   /**
@@ -1755,8 +1924,6 @@ export class MinigameScene {
     const ease = 1 - Math.pow(1 - this.unbagProgress, 3);
     const vis = this.unbagProgress < 0.994;
     this.opacityUniform.value = Math.max(0, 1 - ease);
-    this.backFilmMat.opacity = 0.24 * this.opacityUniform.value;
-    this.heatSealMat.opacity = 0.38 * this.opacityUniform.value;
 
     this.frontFilmMesh.visible = vis;
     this.backFilmMesh.visible = vis;
