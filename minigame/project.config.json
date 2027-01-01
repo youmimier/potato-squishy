@@ -1,0 +1,17 @@
+{
+  "setting": {
+    "urlCheck": true,
+    "es6": false,
+    "minified": true,
+    "postcss": false,
+    "newFeature": true
+  },
+  "appid": "REPLACE_WITH_YOUR_DOUYIN_APPID",
+  "projectname": "potato-squishy-douyin",
+  "condition": {
+    "miniprogram": {
+      "current": -1,
+      "list": []
+    }
+  }
+}

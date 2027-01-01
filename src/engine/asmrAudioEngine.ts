@@ -56,22 +56,46 @@ class AsmrAudioEngine {
   private materialLog: Array<{ t: number; action: string; material: MaterialKind; force: number }> = [];
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
+    const g = globalThis as unknown as {
+      tt?: { createWebAudioContext?: () => AudioContext };
+      AudioContext?: typeof AudioContext;
+      webkitAudioContext?: typeof AudioContext;
+    };
 
     if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
+      if (typeof g.tt?.createWebAudioContext === 'function') {
+        try {
+          this.ctx = g.tt.createWebAudioContext();
+        } catch {
+          this.ctx = null;
+        }
+      }
+      if (!this.ctx) {
+        const AudioCtx = g.AudioContext || g.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
 
-      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      this.masterGain.connect(this.ctx.destination);
 
-      const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.value = -16;
-      compressor.knee.value = 20;
-      compressor.ratio.value = 7;
-      compressor.attack.value = 0.0025;
-      compressor.release.value = 0.16;
+      // Guard DynamicsCompressor & Convolver for older Douyin mobile runtimes
+      let postWarmth: AudioNode = this.masterGain;
+      if (typeof this.ctx.createDynamicsCompressor === 'function') {
+        try {
+          const compressor = this.ctx.createDynamicsCompressor();
+          compressor.threshold.value = -16;
+          compressor.knee.value = 20;
+          compressor.ratio.value = 7;
+          compressor.attack.value = 0.0025;
+          compressor.release.value = 0.16;
+          compressor.connect(this.masterGain);
+          postWarmth = compressor;
+        } catch {
+          postWarmth = this.masterGain;
+        }
+      }
 
       // Silky high-shelf de-harsh filter so stacked crinkles + cracks stay warm & pleasant on headphones
       const warmthShelf = this.ctx.createBiquadFilter();
@@ -79,9 +103,7 @@ class AsmrAudioEngine {
       warmthShelf.frequency.value = 6800;
       warmthShelf.gain.value = -3.8;
       this.warmthShelf = warmthShelf;
-
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      warmthShelf.connect(postWarmth);
 
       this.sfxBus = this.ctx.createGain();
       this.sfxBus.gain.value = 0.96;
@@ -96,20 +118,22 @@ class AsmrAudioEngine {
       // Defer optional room convolution impulse slightly so the player's very first tap has zero audio hitch!
       const ctxRef = this.ctx;
       const sfxBusRef = this.sfxBus;
-      window.setTimeout(() => {
+      setTimeout(() => {
         if (this.ctx !== ctxRef || this.reverbNode) return;
-        this.reverbNode = ctxRef.createConvolver();
-        this.reverbNode.buffer = this.createRoomImpulse(ctxRef, 0.34, 3.6);
-        this.reverbGain = ctxRef.createGain();
-        this.reverbGain.gain.value = 0.12;
-        sfxBusRef.connect(this.reverbNode);
-        this.reverbNode.connect(this.reverbGain);
-        this.reverbGain.connect(warmthShelf);
+        if (typeof ctxRef.createConvolver !== 'function') return;
+        try {
+          this.reverbNode = ctxRef.createConvolver();
+          this.reverbNode.buffer = this.createRoomImpulse(ctxRef, 0.34, 3.6);
+          this.reverbGain = ctxRef.createGain();
+          this.reverbGain.gain.value = 0.12;
+          sfxBusRef.connect(this.reverbNode);
+          this.reverbNode.connect(this.reverbGain);
+          this.reverbGain.connect(warmthShelf);
+        } catch {
+          this.reverbNode = null;
+          this.reverbGain = null;
+        }
       }, 120);
-
-      warmthShelf.connect(compressor);
-      compressor.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
 
       this.buildNoiseBuffers(this.ctx);
 
@@ -584,10 +608,22 @@ class AsmrAudioEngine {
   }
 
   /**
-   * Subtle mobile haptic pulse (gracefully no-ops on desktop / unsupported browsers).
+   * Subtle mobile haptic pulse (uses Douyin `tt.vibrateShort` inside Mini Game, `navigator.vibrate` on Web).
    */
   public triggerHaptic(pattern: number | number[]): void {
     if (!this.hapticsEnabled) return;
+    const g = globalThis as unknown as {
+      tt?: { vibrateShort?: (opts?: { type?: 'light' | 'medium' | 'heavy' }) => void };
+    };
+    if (typeof g.tt?.vibrateShort === 'function') {
+      try {
+        const strength = Array.isArray(pattern) ? pattern[0] ?? 10 : pattern;
+        g.tt.vibrateShort({ type: strength >= 15 ? 'medium' : 'light' });
+        return;
+      } catch {
+        // ignore
+      }
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(pattern);

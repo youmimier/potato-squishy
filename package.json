@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:douyin": "tsc --noEmit && vite build --config vite.douyin.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
