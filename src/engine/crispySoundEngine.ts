@@ -126,6 +126,12 @@ function normalizeBuffer(data: Float32Array, targetPeak = 0.86): void {
       data[i] *= scale;
     }
   }
+  // Smooth 2ms zero-crossing tail fade eliminates digital stop clicks!
+  const fadeSamples = Math.min(Math.floor(data.length * 0.15), 96);
+  for (let i = 0; i < fadeSamples; i++) {
+    const idx = data.length - 1 - i;
+    data[idx] *= i / fadeSamples;
+  }
 }
 
 export class CrispySugarSoundEngine {
@@ -326,7 +332,7 @@ export class CrispySugarSoundEngine {
     if (!this.ctx || !this.outDest || this.activeCrispyVoices >= this.maxCrispyVoices) {
       return false;
     }
-    const now = this.ctx.currentTime + delaySec;
+    const now = this.ctx.currentTime + 0.003 + delaySec;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = playbackRate;
@@ -335,13 +341,25 @@ export class CrispySugarSoundEngine {
     g.gain.setValueAtTime(Math.max(0.0005, Math.min(0.95, gainVal)), now);
 
     src.connect(g).connect(bus);
+    this.activeCrispyVoices++;
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      this.activeCrispyVoices = Math.max(0, this.activeCrispyVoices - 1);
+      try {
+        src.disconnect();
+        g.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    src.onended = cleanup;
     src.start(now);
 
-    this.activeCrispyVoices++;
-    const durMs = (buf.duration / playbackRate + delaySec) * 1000 + 25;
-    setTimeout(() => {
-      this.activeCrispyVoices = Math.max(0, this.activeCrispyVoices - 1);
-    }, durMs);
+    // Safety fallback only in case a suspended tab never fires onended
+    const durMs = (buf.duration / Math.max(0.5, playbackRate) + delaySec) * 1000 + 250;
+    setTimeout(cleanup, durMs);
     return true;
   }
 

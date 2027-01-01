@@ -37,7 +37,9 @@ class AsmrAudioEngine {
   private pinkBuf: AudioBuffer | null = null;
   private brownBuf: AudioBuffer | null = null;
 
-  private ambienceNodes: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
+  private ambienceNodes: { oscs: OscillatorNode[]; gain: GainNode; filter: BiquadFilterNode } | null = null;
+  private ambienceStopTimer: number | null = null;
+  private userUnlocked = false;
 
   private volume = 0.82;
   private muted = false;
@@ -93,18 +95,26 @@ class AsmrAudioEngine {
       this.sfxBus.connect(warmthShelf);
       this.bagBus.connect(warmthShelf);
 
-      // Defer optional room convolution impulse slightly so the player's very first tap has zero audio hitch!
+      // Defer optional room convolution impulse slightly so the player's very first tap has zero audio hitch,
+      // and fade reverbGain in smoothly from 0 -> 0.12 so there is NEVER a 120ms mid-sound pop!
       const ctxRef = this.ctx;
       const sfxBusRef = this.sfxBus;
       window.setTimeout(() => {
         if (this.ctx !== ctxRef || this.reverbNode) return;
-        this.reverbNode = ctxRef.createConvolver();
-        this.reverbNode.buffer = this.createRoomImpulse(ctxRef, 0.34, 3.6);
-        this.reverbGain = ctxRef.createGain();
-        this.reverbGain.gain.value = 0.12;
-        sfxBusRef.connect(this.reverbNode);
-        this.reverbNode.connect(this.reverbGain);
-        this.reverbGain.connect(warmthShelf);
+        try {
+          this.reverbNode = ctxRef.createConvolver();
+          this.reverbNode.buffer = this.createRoomImpulse(ctxRef, 0.34, 3.6);
+          this.reverbGain = ctxRef.createGain();
+          const t0 = ctxRef.currentTime;
+          this.reverbGain.gain.setValueAtTime(0.0001, t0);
+          this.reverbGain.gain.linearRampToValueAtTime(0.12, t0 + 0.09);
+          sfxBusRef.connect(this.reverbNode);
+          this.reverbNode.connect(this.reverbGain);
+          this.reverbGain.connect(warmthShelf);
+        } catch {
+          this.reverbNode = null;
+          this.reverbGain = null;
+        }
       }, 120);
 
       warmthShelf.connect(compressor);
@@ -126,11 +136,23 @@ class AsmrAudioEngine {
       }
     }
 
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if (this.ctx.state !== 'running' && typeof this.ctx.resume === 'function') {
+      void this.ctx.resume().catch(() => {});
     }
 
     return this.ctx;
+  }
+
+  /**
+   * Call on capture-phase first pointerdown/touchstart so Safari/Chrome AudioContext
+   * unlocks BEFORE 3D handlers fire (fixes dropped/laggy first-tap audio!).
+   */
+  public unlock(): void {
+    this.userUnlocked = true;
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state !== 'running' && typeof ctx.resume === 'function') {
+      void ctx.resume().catch(() => {});
+    }
   }
 
   private buildNoiseBuffers(ctx: AudioContext): void {
@@ -200,6 +222,9 @@ class AsmrAudioEngine {
   public setAmbienceEnabled(enabled: boolean): void {
     this.ambienceEnabled = enabled;
     if (enabled) {
+      if (this.userUnlocked && !this.ctx) {
+        this.ensureContext();
+      }
       if (this.ctx) this.startAmbience();
     } else {
       this.stopAmbience();
@@ -225,10 +250,10 @@ class AsmrAudioEngine {
     }
   }
 
-  /** Resume Web Audio cleanly on foreground return / first gesture unlock */
+  /** Resume Web Audio cleanly on foreground return / first gesture unlock (handles iOS 'interrupted' state!) */
   public resume(): void {
     if (!this.ctx) return;
-    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+    if (this.ctx.state !== 'running' && typeof this.ctx.resume === 'function') {
       this.ctx.resume().catch(() => {});
     }
   }
@@ -242,7 +267,20 @@ class AsmrAudioEngine {
   }
 
   private startAmbience(): void {
-    if (!this.ctx || !this.masterGain || this.ambienceNodes) return;
+    if (!this.ctx || !this.masterGain) return;
+    if (this.ambienceStopTimer !== null) {
+      window.clearTimeout(this.ambienceStopTimer);
+      this.ambienceStopTimer = null;
+    }
+    if (this.ambienceNodes) {
+      // Smoothly ramp existing ambience back up if toggled ON during fade-out
+      const now = this.ctx.currentTime;
+      const g = this.ambienceNodes.gain.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(Math.max(0.0001, g.value), now);
+      g.linearRampToValueAtTime(0.045, now + 0.6);
+      return;
+    }
     const now = this.ctx.currentTime;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
@@ -266,17 +304,23 @@ class AsmrAudioEngine {
 
     filter.connect(gain);
     gain.connect(this.masterGain);
-    this.ambienceNodes = { oscs, gain };
+    this.ambienceNodes = { oscs, gain, filter };
   }
 
   private stopAmbience(): void {
     if (!this.ambienceNodes || !this.ctx) return;
-    const { oscs, gain } = this.ambienceNodes;
+    const nodes = this.ambienceNodes;
     const now = this.ctx.currentTime;
-    gain.gain.cancelScheduledValues(now);
-    gain.gain.setTargetAtTime(0.0001, now, 0.2);
-    setTimeout(() => {
-      oscs.forEach((o) => {
+    nodes.gain.gain.cancelScheduledValues(now);
+    nodes.gain.gain.setValueAtTime(Math.max(0.0001, nodes.gain.gain.value), now);
+    nodes.gain.gain.setTargetAtTime(0.0001, now, 0.16);
+    if (this.ambienceStopTimer !== null) {
+      window.clearTimeout(this.ambienceStopTimer);
+    }
+    this.ambienceStopTimer = window.setTimeout(() => {
+      this.ambienceStopTimer = null;
+      if (this.ambienceEnabled) return;
+      nodes.oscs.forEach((o) => {
         try {
           o.stop();
           o.disconnect();
@@ -284,9 +328,16 @@ class AsmrAudioEngine {
           // ignore
         }
       });
-      gain.disconnect();
-    }, 550);
-    this.ambienceNodes = null;
+      try {
+        nodes.filter.disconnect();
+        nodes.gain.disconnect();
+      } catch {
+        // ignore
+      }
+      if (this.ambienceNodes === nodes) {
+        this.ambienceNodes = null;
+      }
+    }, 520);
   }
 
   private canTrigger(channel: string, minIntervalMs: number): boolean {
@@ -310,12 +361,23 @@ class AsmrAudioEngine {
     buffer: AudioBuffer,
     duration: number,
     startOffset = 0,
+    cleanupNodes?: AudioNode[],
   ): AudioBufferSourceNode {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
-    const randomStart = Math.random() * Math.max(0.1, buffer.duration - duration);
-    src.start(ctx.currentTime + startOffset, randomStart, duration);
+    const safeDur = Math.max(0.006, duration);
+    const randomStart = Math.random() * Math.max(0.1, buffer.duration - safeDur - 0.02);
+    // Add 12ms pad past gain envelope fade-to-zero so stopping never produces a digital click!
+    src.start(ctx.currentTime + 0.004 + startOffset, randomStart, safeDur + 0.012);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        cleanupNodes?.forEach((n) => n.disconnect());
+      } catch {
+        // ignore
+      }
+    };
     return src;
   }
 
@@ -450,6 +512,7 @@ class AsmrAudioEngine {
    * 主糖壳断裂 (single authentic break transient — cascading sounds come from real falling/colliding shards!).
    */
   public playCrustShatter(bagged = true): void {
+    if (this.muted) return;
     if (!this.ensureCrispyReady()) return;
     this.crispyEngine.playMainShellBreak(bagged);
   }
@@ -550,7 +613,7 @@ class AsmrAudioEngine {
     const outBus = this.bagBus ?? this.sfxBus;
     if (!ctx || !outBus || !this.whiteBuf) return;
 
-    const now = ctx.currentTime;
+    const now = ctx.currentTime + 0.004;
     const f = Math.max(0.16, Math.min(1, force));
     const snaps = 2 + Math.floor(f * 4);
     const jitter = this.nextPitchJitter(0.22);
@@ -559,8 +622,6 @@ class AsmrAudioEngine {
     for (let i = 0; i < snaps; i++) {
       const delay = i * (0.009 + Math.random() * 0.017);
       const dur = 0.008 + Math.random() * 0.013;
-      const src = this.spawnNoise(ctx, this.whiteBuf, dur, delay);
-
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.frequency.value = (3100 + Math.random() * 4400) * jitter;
@@ -570,8 +631,10 @@ class AsmrAudioEngine {
       const peak = (0.12 + Math.random() * 0.1) * (0.45 + f * 0.55);
       gain.gain.setValueAtTime(0.0001, now + delay);
       gain.gain.linearRampToValueAtTime(peak, now + delay + 0.0018);
-      gain.gain.exponentialRampToValueAtTime(0.0006, now + delay + dur);
+      gain.gain.exponentialRampToValueAtTime(0.0004, now + delay + dur);
+      gain.gain.linearRampToValueAtTime(0.00001, now + delay + dur + 0.004);
 
+      const src = this.spawnNoise(ctx, this.whiteBuf, dur, delay, [bp, gain]);
       src.connect(bp).connect(gain).connect(outBus);
     }
   }
@@ -585,13 +648,12 @@ class AsmrAudioEngine {
     const outBus = this.bagBus ?? this.sfxBus;
     if (!ctx || !outBus || !this.whiteBuf) return;
 
-    const now = ctx.currentTime;
+    const now = ctx.currentTime + 0.004;
     const s = Math.max(0.15, Math.min(1, speed));
     const dur = 0.12;
     const jitter = this.nextPitchJitter(0.18);
     this.trackVoice(dur);
 
-    const src = this.spawnNoise(ctx, this.whiteBuf, dur);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.Q.value = 2.1;
@@ -600,10 +662,12 @@ class AsmrAudioEngine {
     bp.frequency.exponentialRampToValueAtTime(base * (1.18 + s * 0.35), now + dur);
 
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0008, now);
+    g.gain.setValueAtTime(0.0001, now);
     g.gain.linearRampToValueAtTime(0.088 * s, now + 0.024);
-    g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+    g.gain.exponentialRampToValueAtTime(0.0004, now + dur);
+    g.gain.linearRampToValueAtTime(0.00001, now + dur + 0.004);
 
+    const src = this.spawnNoise(ctx, this.whiteBuf, dur, 0, [bp, g]);
     src.connect(bp).connect(g).connect(outBus);
   }
 
@@ -807,6 +871,14 @@ class AsmrAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
 
       osc.connect(g).connect(this.sfxBus!);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
       osc.start(t);
       osc.stop(t + 0.26);
     });

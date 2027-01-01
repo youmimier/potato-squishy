@@ -40,25 +40,45 @@ function createTabletopTextures() {
   studioSurfaceMap.wrapT = THREE.RepeatWrapping;
   studioSurfaceMap.repeat.set(4, 4);
 
-  return { studioSurfaceMap };
+  // Seamless studio cyclorama radial alpha fade so low camera angles NEVER expose a hard horizon line!
+  const alphaSize = 256;
+  const alphaCanvas = document.createElement('canvas');
+  alphaCanvas.width = alphaSize;
+  alphaCanvas.height = alphaSize;
+  const actx = alphaCanvas.getContext('2d')!;
+  const cx = alphaSize / 2;
+  const grad = actx.createRadialGradient(cx, cx, alphaSize * 0.16, cx, cx, alphaSize * 0.5);
+  grad.addColorStop(0.0, '#FFFFFF');
+  grad.addColorStop(0.46, '#FFFFFF');
+  grad.addColorStop(0.76, '#666666');
+  grad.addColorStop(1.0, '#000000');
+  actx.fillStyle = grad;
+  actx.fillRect(0, 0, alphaSize, alphaSize);
+
+  const edgeFadeAlphaMap = new THREE.CanvasTexture(alphaCanvas);
+
+  return { studioSurfaceMap, edgeFadeAlphaMap };
 }
 
 const StudioTabletopStage: React.FC<{ tint?: string }> = ({ tint = '#FFFFFF' }) => {
-  const { studioSurfaceMap } = useMemo(() => createTabletopTextures(), []);
+  const { studioSurfaceMap, edgeFadeAlphaMap } = useMemo(() => createTabletopTextures(), []);
 
   useEffect(() => {
     return () => {
       studioSurfaceMap.dispose();
+      edgeFadeAlphaMap.dispose();
     };
-  }, [studioSurfaceMap]);
+  }, [studioSurfaceMap, edgeFadeAlphaMap]);
 
   return (
     <group position={[0, -0.002, 0]}>
-      {/* Clean consistent matte warm cream food-photography tabletop for ALL 4 toys */}
+      {/* Seamless warm cream food-photography cyclorama tabletop (soft radial feather eliminates horizon edge!) */}
       <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.002, 0]}>
-        <circleGeometry args={[14, 64]} />
+        <circleGeometry args={[12, 64]} />
         <meshStandardMaterial
           map={studioSurfaceMap}
+          alphaMap={edgeFadeAlphaMap}
+          transparent
           color={tint}
           roughness={0.96}
           metalness={0.0}
@@ -352,9 +372,6 @@ export const StudioScene: React.FC = () => {
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.0,
           powerPreference: 'high-performance',
-        }}
-        onCreated={({ gl }) => {
-          gl.localClippingEnabled = true;
         }}
       >
         <StageRig

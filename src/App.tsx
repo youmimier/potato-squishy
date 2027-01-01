@@ -38,14 +38,23 @@ export const App: React.FC = () => {
     asmrAudio.setHapticsEnabled(hapticsEnabled);
   }, [hapticsEnabled]);
 
-  // Pause & resume Web Audio cleanly when mobile browser / WebView goes to background
+  // Unlock Web Audio on very first user gesture (capture phase) & pause/resume on tab background
   useEffect(() => {
+    const onFirstGesture = () => {
+      asmrAudio.unlock();
+    };
     const onVisibility = () => {
       if (document.hidden) asmrAudio.suspend();
       else asmrAudio.resume();
     };
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, once: true });
+    window.addEventListener('touchstart', onFirstGesture, { capture: true, once: true });
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture, { capture: true });
+      window.removeEventListener('touchstart', onFirstGesture, { capture: true });
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   return (

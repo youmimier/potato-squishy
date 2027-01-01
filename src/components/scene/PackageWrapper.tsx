@@ -128,18 +128,19 @@ export const PackageWrapper: React.FC<PackageWrapperProps> = ({
           float seal = texture2D(uSealMask, vNormalMapUv).r;
 
           float specLum = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
-          float crispGlint = smoothstep(0.18, 0.94, specLum);
+          // Softer highlight shoulder keeps thin-film glints silky without harsh solid white patches at low angles
+          float crispGlint = smoothstep(0.24, 1.08, specLum) * 0.84;
 
           // Delicate view-angle-dependent OPP thin-film optical tint (subtle cool-to-warm grazing sheen!)
           vec3 grazingShift = mix(vec3(0.955, 0.962, 0.975), vec3(0.985, 0.965, 0.942), smoothstep(0.18, 0.85, fresnel));
           vec3 sealTint = vec3(0.988, 0.978, 0.96);
-          vec3 outRgb = mix(grazingShift, vec3(1.0), crispGlint * 0.88);
+          vec3 outRgb = mix(grazingShift, vec3(1.0), crispGlint * 0.82);
           outRgb = mix(outRgb, sealTint, seal * 0.48);
 
           float edgeHairline = smoothstep(0.78, 0.98, fresnel) * 0.06;
           outRgb *= (1.0 - edgeHairline);
 
-          float filmAlpha = clamp(0.025 + fresnel * 0.32 + crispGlint * 0.46 + seal * 0.20, 0.02, 0.68);
+          float filmAlpha = clamp(0.02 + fresnel * 0.28 + crispGlint * 0.36 + seal * 0.20, 0.02, 0.56);
           gl_FragColor = vec4(outRgb, filmAlpha * uOpacityScale);
         }
         #include <dithering_fragment>

@@ -213,11 +213,14 @@ export class MaterialVisualController {
         vec3 microContrast = 1.0 + (microDetail.rgb - vec3(0.5)) * (2.0 * uMicroAlbedoWeight);
         diffuseColor.rgb *= microContrast;
 
-        // Subtle optical saturation & lightness calibration for material authenticity
+        // Saturation-preserving soft-light tinting: keeps rich caramelized food colors vibrant
+        // even when switching to light-tinted materials like whipped-cream / cloud-mousse / crystal!
         float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = mix(vec3(lum), diffuseColor.rgb, uSaturationScale);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uSurfaceTint, uSurfaceTintStrength);
-        diffuseColor.rgb = clamp(diffuseColor.rgb + vec3(uLightnessShift), 0.0, 1.0);
+        float satBoost = max(0.94, uSaturationScale);
+        diffuseColor.rgb = mix(vec3(lum), diffuseColor.rgb, satBoost);
+        vec3 softTinted = diffuseColor.rgb * mix(vec3(1.0), uSurfaceTint * 1.08, 0.62) + uSurfaceTint * 0.18;
+        diffuseColor.rgb = mix(diffuseColor.rgb, clamp(softTinted, 0.0, 1.0), uSurfaceTintStrength * 0.72);
+        diffuseColor.rgb = clamp(diffuseColor.rgb + vec3(uLightnessShift * 0.55), 0.0, 1.0);
 
         // Compression darkening inside pressed zones (slow-foam pores / kinetic-sand compaction)
         float pressDepth = clamp(-vMicroStrain, 0.0, 1.0);

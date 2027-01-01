@@ -16,7 +16,7 @@ import {
   splitShardIntoCrumbs,
 } from '../../engine/crustFractureSystem';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
-import { classifySwipeCut } from '../../engine/cutController';
+import { isHorizontalPeelSwipe } from '../../engine/cutController';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
 import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
@@ -416,7 +416,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
 
     const onUp = (ev?: PointerEvent) => {
       if (isPressingShellRef.current && ev) {
-        const cutKind = classifySwipeCut({
+        const isPeel = isHorizontalPeelSwipe({
           startX: shellDownScreenRef.current.x,
           startY: shellDownScreenRef.current.y,
           endX: ev.clientX,
@@ -426,7 +426,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
           viewportH: window.innerHeight,
         });
 
-        if (cutKind === 'horizontal' && !shattered) {
+        if (isPeel && !shattered) {
           triggerPeel(lastShellHitLocalRef.current.clone(), lastShellHitWorldRef.current.clone());
         } else if (shellDragDistRef.current > 0.25 && !shattered) {
           // Non-qualifying swipe falls back cleanly to tactile shell-rub friction (no false cut!)
@@ -558,7 +558,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     lastShellHitLocalRef.current.copy(localPt);
     lastShellNormalLocalRef.current.copy(localNorm);
 
-    asmrAudio.playSquish('crispy-wax', 0.72);
+    // Avoid double-stacking crispy-wax squish on top of applyCrackDamage's dedicated crack + cushion sound!
     applyCrackDamage(uv, e.point, localPt, localNorm, 0.72);
   };
 

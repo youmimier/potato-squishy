@@ -71,9 +71,11 @@ export class MaterialAudioController {
     this.activePresetId = presetId;
     if (this.ctx && this.materialGain) {
       const now = this.ctx.currentTime;
-      // Brief 35ms gentle dip & return avoids any click while preserving tail continuity
+      // Anchor current gain before cancel/ramp to eliminate rapid-switch step clicks!
+      const cur = Math.max(0.01, this.materialGain.gain.value);
       this.materialGain.gain.cancelScheduledValues(now);
-      this.materialGain.gain.setTargetAtTime(0.84, now, 0.015);
+      this.materialGain.gain.setValueAtTime(cur, now);
+      this.materialGain.gain.setTargetAtTime(0.86, now, 0.015);
       this.materialGain.gain.setTargetAtTime(1.0, now + 0.035, 0.035);
     }
   }
@@ -109,8 +111,17 @@ export class MaterialAudioController {
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
-    const startOffset = Math.random() * Math.max(0.08, buf.duration - duration - 0.02);
-    src.start(this.ctx.currentTime + delay, startOffset, duration);
+    const safeDur = Math.max(0.008, duration);
+    const startOffset = Math.random() * Math.max(0.08, buf.duration - safeDur - 0.03);
+    // 14ms extra play pad ensures the gain envelope reaches silence BEFORE source halts (zero click!)
+    src.start(this.ctx.currentTime + 0.004 + delay, startOffset, safeDur + 0.014);
+    src.onended = () => {
+      try {
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    };
     return src;
   }
 
