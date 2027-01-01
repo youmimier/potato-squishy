@@ -149,4 +149,26 @@
     var sampleImg = tt.createImage();
     g.HTMLImageElement = sampleImg.constructor || function () {};
   }
+
+  // 8. Safe requestAnimationFrame / cancelAnimationFrame fallbacks for older JSCore runtimes
+  if (typeof g.requestAnimationFrame !== 'function') {
+    if (typeof mainCanvas.requestAnimationFrame === 'function') {
+      g.requestAnimationFrame = mainCanvas.requestAnimationFrame.bind(mainCanvas);
+    } else {
+      g.requestAnimationFrame = function (cb) {
+        return setTimeout(function () {
+          cb(g.performance.now());
+        }, 16);
+      };
+    }
+  }
+  if (typeof g.cancelAnimationFrame !== 'function') {
+    if (typeof mainCanvas.cancelAnimationFrame === 'function') {
+      g.cancelAnimationFrame = mainCanvas.cancelAnimationFrame.bind(mainCanvas);
+    } else {
+      g.cancelAnimationFrame = function (id) {
+        clearTimeout(id);
+      };
+    }
+  }
 })();

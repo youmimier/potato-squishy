@@ -7,7 +7,7 @@
     "newFeature": true
   },
   "appid": "REPLACE_WITH_YOUR_DOUYIN_APPID",
-  "projectname": "potato-squishy-douyin",
+  "projectname": "potato-squishy",
   "condition": {
     "miniprogram": {
       "current": -1,

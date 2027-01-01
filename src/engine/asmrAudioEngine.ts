@@ -221,6 +221,25 @@ class AsmrAudioEngine {
     }
   }
 
+  /**
+   * Suspend audio cleanly when Douyin Mini Game enters background (`tt.onHide`)
+   * or during system phone/voice interruption (`tt.onAudioInterruptionBegin`).
+   */
+  public suspend(): void {
+    if (this.ctx && typeof this.ctx.suspend === 'function' && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  /**
+   * Resume audio cleanly on return to foreground (`tt.onShow` / `tt.onAudioInterruptionEnd`).
+   */
+  public resume(): void {
+    if (this.ctx && typeof this.ctx.resume === 'function' && this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
   public setAmbienceEnabled(enabled: boolean): void {
     this.ambienceEnabled = enabled;
     if (enabled) {

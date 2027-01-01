@@ -37,6 +37,8 @@ export class DouyinPlatformBridge {
 
   public sidebarAvailable = false;
   public launchedFromSidebar = false;
+  public toastText = '';
+  private toastExpireAt = 0;
 
   private rewardedAd: TtRewardedVideoAd | null = null;
   private onStateChange?: () => void;
@@ -175,12 +177,20 @@ export class DouyinPlatformBridge {
   }
 
   public tick(): void {
+    let changed = false;
     if (this.recordState === 'recording') {
       const nextSec = Math.floor((Date.now() - this.recordStartMs) / 1000);
       if (nextSec !== this.recordElapsedSec) {
         this.recordElapsedSec = nextSec;
-        this.onStateChange?.();
+        changed = true;
       }
+    }
+    if (this.toastText && Date.now() >= this.toastExpireAt) {
+      this.toastText = '';
+      changed = true;
+    }
+    if (changed) {
+      this.onStateChange?.();
     }
   }
 
@@ -265,6 +275,11 @@ export class DouyinPlatformBridge {
     const tt = getTt();
     if (tt?.showToast) {
       tt.showToast({ title, icon: 'none', duration: 1800 });
+      return;
     }
+    // Graceful in-canvas toast fallback (prevents silent clicks in preview / older clients)
+    this.toastText = title;
+    this.toastExpireAt = Date.now() + 2000;
+    this.onStateChange?.();
   }
 }

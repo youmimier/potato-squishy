@@ -114,6 +114,8 @@ export interface TtApi {
 
   onShow?: (cb: (res: { launch_from?: string; location?: string; scene?: string }) => void) => void;
   onHide?: (cb: () => void) => void;
+  onAudioInterruptionBegin?: (cb: () => void) => void;
+  onAudioInterruptionEnd?: (cb: () => void) => void;
 }
 
 export function getTt(): TtApi | null {

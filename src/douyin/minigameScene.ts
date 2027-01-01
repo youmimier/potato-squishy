@@ -463,11 +463,18 @@ export class MinigameScene {
     hudQuad.renderOrder = 999;
     this.hudScene.add(hudQuad);
 
-    // Prewarm all 8 micro-textures lazily
-    prewarmMaterialMicroTextures(MATERIAL_PRESETS.map((p) => p.materialId));
+    // Stagger micro-texture prewarm so Frame 0 cold start stays super fast on mobile!
+    const s = useGameStore.getState();
+    const initialMat = s.materialPresets[s.currentToyId] ?? DEFAULT_TOY_MATERIAL_PRESET[s.currentToyId];
+    prewarmMaterialMicroTextures([initialMat]);
+    const remainingMats = MATERIAL_PRESETS.map((p) => p.materialId).filter((id) => id !== initialMat);
+    remainingMats.forEach((id, idx) => {
+      setTimeout(() => {
+        prewarmMaterialMicroTextures([id]);
+      }, 450 + idx * 280);
+    });
 
     // Mount initial toy from store
-    const s = useGameStore.getState();
     this.lastResetSignal = s.resetSignal;
     this.rebuildToy(
       s.currentToyId,
@@ -698,6 +705,17 @@ export class MinigameScene {
       this.toyMesh = null;
     }
     if (this.mintGroup) {
+      this.mintGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => m.dispose());
+          } else {
+            mesh.material.dispose();
+          }
+        }
+      });
       this.toyScaleGroup.remove(this.mintGroup);
       this.mintGroup = null;
     }

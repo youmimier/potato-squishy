@@ -164,7 +164,8 @@ function bootstrapDouyinMiniGame(): void {
 
   // Expose lightweight test/debug handle for local verification
   g.__douyinGame = {
-    openPopover: (p: 'none' | 'material' | 'variant' | 'feel') => hudRef?.openPopover(p),
+    openPopover: (p: 'none' | 'material' | 'variant' | 'feel' | 'age') => hudRef?.openPopover(p),
+    dismissSplash: () => hudRef?.dismissSplash(),
     selectToy: (id: Parameters<ReturnType<typeof useGameStore.getState>['selectToy']>[0]) =>
       useGameStore.getState().selectToy(id),
     selectMaterial: (id: Parameters<ReturnType<typeof useGameStore.getState>['selectMaterialPreset']>[0]) =>
@@ -172,27 +173,51 @@ function bootstrapDouyinMiniGame(): void {
     ready: true,
   };
 
-  // Main render loop (pauses cleanly when Douyin goes to background!)
+  // Main render loop (fully suspends RAF + Audio when Douyin goes to background or phone interrupts!)
   let paused = false;
-  tt?.onHide?.(() => {
-    paused = true;
-  });
-  tt?.onShow?.(() => {
-    paused = false;
-    lastTime = performance.now();
-  });
-
+  let rafId = 0;
   let lastTime = performance.now();
+
   const loop = () => {
-    requestAnimationFrame(loop);
-    if (paused) return;
+    if (paused) {
+      rafId = 0;
+      return;
+    }
+    rafId = requestAnimationFrame(loop);
     const now = performance.now();
     const dt = (now - lastTime) / 1000;
     lastTime = now;
     platform.tick();
+    hudRef?.tick(dt);
     sceneRef?.stepAndRender(dt);
   };
-  requestAnimationFrame(loop);
+
+  const pauseRuntime = () => {
+    paused = true;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    asmrAudio.suspend();
+  };
+
+  const resumeRuntime = () => {
+    if (!paused) {
+      asmrAudio.resume();
+      return;
+    }
+    paused = false;
+    lastTime = performance.now();
+    asmrAudio.resume();
+    if (!rafId) rafId = requestAnimationFrame(loop);
+  };
+
+  tt?.onHide?.(pauseRuntime);
+  tt?.onShow?.(resumeRuntime);
+  tt?.onAudioInterruptionBegin?.(() => asmrAudio.suspend());
+  tt?.onAudioInterruptionEnd?.(() => asmrAudio.resume());
+
+  rafId = requestAnimationFrame(loop);
 }
 
 bootstrapDouyinMiniGame();

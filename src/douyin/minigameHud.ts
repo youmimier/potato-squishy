@@ -26,7 +26,7 @@ interface SliderZone {
   key: keyof ToyPhysicsParams;
 }
 
-type ActivePopover = 'none' | 'material' | 'variant' | 'feel';
+type ActivePopover = 'none' | 'material' | 'variant' | 'feel' | 'age';
 
 const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
 
@@ -121,6 +121,12 @@ export class MinigameHud {
   private draggingSliderTouchId: number | null = null;
   private onDirty: () => void;
 
+  // Compliant Douyin startup splash (《健康游戏忠告》+ CADPA 8+ + 小游戏名称)
+  // Advances using clamped frame dt so slow Frame-1 shader compilation NEVER skips the splash!
+  private splashElapsed = 0;
+  private splashDismissed = false;
+  private splashAlpha = 1;
+
   constructor(
     private readonly platform: DouyinPlatformBridge,
     onDirty: () => void,
@@ -150,14 +156,50 @@ export class MinigameHud {
   }
 
   public openPopover(pop: ActivePopover): void {
+    this.splashDismissed = true;
+    this.splashAlpha = 0;
     this.activePopover = pop;
     this.render();
   }
 
+  public dismissSplash(): void {
+    if (!this.splashDismissed) {
+      this.splashDismissed = true;
+      this.splashAlpha = 0;
+      this.render();
+    }
+  }
+
   /**
-   * Returns true if the touch was consumed by HUD (button, slider, or tap-outside popover dismiss).
+   * Advances startup health-advisory splash fade-out smoothly using clamped frame dt.
+   */
+  public tick(dt: number): void {
+    if (this.splashDismissed) return;
+    this.splashElapsed += Math.min(0.05, Math.max(0, dt));
+    if (this.splashElapsed >= 2.75) {
+      this.splashDismissed = true;
+      this.splashAlpha = 0;
+      this.render();
+    } else if (this.splashElapsed >= 2.15) {
+      const nextAlpha = Math.max(0, 1 - (this.splashElapsed - 2.15) / 0.6);
+      if (Math.abs(nextAlpha - this.splashAlpha) > 0.04) {
+        this.splashAlpha = nextAlpha;
+        this.render();
+      }
+    }
+  }
+
+  /**
+   * Returns true if the touch was consumed by HUD (button, slider, splash, or tap-outside popover dismiss).
    */
   public handleTouchStart(x: number, y: number, id: number): boolean {
+    // 0. Tap anywhere on startup health advisory splash to enter immediately
+    if (!this.splashDismissed && this.splashAlpha > 0.15) {
+      this.splashDismissed = true;
+      this.splashAlpha = 0;
+      this.render();
+      return true;
+    }
     // 1. Check active feel sliders first for smooth dragging
     for (const sl of this.sliderZones) {
       if (x >= sl.x - 10 && x <= sl.x + sl.w + 10 && y >= sl.y - 12 && y <= sl.y + sl.h + 12) {
@@ -346,23 +388,32 @@ export class MinigameHud {
       },
     });
 
-    // Subtle CADPA 8+ Compliance Badge + Optional Sidebar Revisit Chip below top bar
+    // Interactive CADPA 8+ Compliance Badge (opens full 《适龄提示说明》 modal on tap!)
     const subRowY = topY + barH + 8;
     ctx.save();
-    roundRectPath(ctx, padX, subRowY, 44, 18, 5);
-    ctx.fillStyle = 'rgba(255, 250, 244, 0.72)';
+    roundRectPath(ctx, padX, subRowY, 50, 19, 5);
+    ctx.fillStyle = 'rgba(255, 250, 244, 0.82)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(72, 165, 108, 0.55)';
+    ctx.strokeStyle = 'rgba(72, 165, 108, 0.62)';
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.fillStyle = '#2F7D4E';
     ctx.font = `800 9.5px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
-    ctx.fillText('CADPA 8+', padX + 22, subRowY + 9.5);
+    ctx.fillText('CADPA 8+', padX + 25, subRowY + 10);
     ctx.restore();
+    this.hitZones.push({
+      x: padX - 2,
+      y: subRowY - 3,
+      w: 56,
+      h: 26,
+      onTap: () => {
+        this.activePopover = this.activePopover === 'age' ? 'none' : 'age';
+      },
+    });
 
     if (this.platform.sidebarAvailable && !this.platform.launchedFromSidebar) {
-      const sbX = padX + 52;
+      const sbX = padX + 58;
       this.drawGlassPill(ctx, sbX, subRowY - 2, 74, 22, 11);
       ctx.fillStyle = '#8B5C43';
       ctx.font = `700 10px ${FONT_FAMILY}`;
@@ -498,7 +549,7 @@ export class MinigameHud {
       this.hitZones.push({ x: bx, y: actionBarY, w: actBtnW, h: actionBarH, onTap: act.onTap });
     });
 
-    // ==================== 3. Active Popover (Material Lab / Variant / Feel) ====================
+    // ==================== 3. Active Popover (Material Lab / Variant / Feel / Age Notice) ====================
     ctx.globalAlpha = 1.0;
     if (this.activePopover === 'material') {
       this.drawMaterialPopover(ctx, w, toyStripY - 10, presetId);
@@ -506,6 +557,18 @@ export class MinigameHud {
       this.drawVariantPopover(ctx, w, toyStripY - 10);
     } else if (this.activePopover === 'feel') {
       this.drawFeelPopover(ctx, w, toyStripY - 10);
+    } else if (this.activePopover === 'age') {
+      this.drawAgeRatingModal(ctx, w, h);
+    }
+
+    // ==================== 4. In-Canvas Fallback Toast (Zero Dead Buttons!) ====================
+    if (this.platform.toastText) {
+      this.drawToastBanner(ctx, w, topY + barH + 36, this.platform.toastText);
+    }
+
+    // ==================== 5. Douyin Compliance Startup Splash (《健康游戏忠告》+ CADPA 8+) ====================
+    if (!this.splashDismissed && this.splashAlpha > 0.01) {
+      this.drawComplianceSplash(ctx, w, h, this.splashAlpha);
     }
 
     ctx.restore();
@@ -774,6 +837,185 @@ export class MinigameHud {
         asmrAudio.playUiChime('restore');
       },
     });
+  }
+
+  private drawAgeRatingModal(ctx: CanvasRenderingContext2D, screenW: number, screenH: number): void {
+    ctx.save();
+    ctx.fillStyle = 'rgba(46, 30, 20, 0.36)';
+    ctx.fillRect(0, 0, screenW, screenH);
+
+    const pw = Math.min(screenW - 36, 332);
+    const ph = 292;
+    const px = (screenW - pw) / 2;
+    const py = Math.round((screenH - ph) * 0.46);
+    this.popoverRect = { x: px, y: py, w: pw, h: ph };
+
+    this.drawGlassPill(ctx, px, py, pw, ph, 20, false, 'rgba(255, 251, 246, 0.98)');
+
+    // Green 8+ badge header
+    roundRectPath(ctx, px + 18, py + 18, 62, 22, 6);
+    ctx.fillStyle = 'rgba(47, 125, 78, 0.12)';
+    ctx.fill();
+    ctx.strokeStyle = '#2F7D4E';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#2F7D4E';
+    ctx.font = `800 10.5px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CADPA 8+', px + 49, py + 29.5);
+
+    ctx.fillStyle = '#4A2B18';
+    ctx.font = `700 15px ${FONT_FAMILY}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('适龄提示说明', px + 88, py + 29.5);
+
+    // Close icon
+    ctx.fillStyle = '#8F6A52';
+    ctx.font = `700 14px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('✕', px + pw - 22, py + 29);
+    this.hitZones.push({
+      x: px + pw - 40,
+      y: py + 12,
+      w: 34,
+      h: 34,
+      onTap: () => {
+        this.activePopover = 'none';
+      },
+    });
+
+    // Compliant CADPA 8+ text (strictly no special symbols like / or |)
+    const lines = [
+      '1、本游戏是一款模拟解压休闲类小游戏，适用于年满',
+      '8周岁及以上的用户，建议未成年人在家长监护下使用',
+      '游戏产品。',
+      '2、本游戏画面温馨治愈，以软体捏压与材质触感体验',
+      '为核心玩法，无暴力血腥内容，无陌生人社交功能。',
+      '3、本游戏为单机免费休闲体验，无付费道具与随机抽取',
+      '玩法，请合理安排时间，享受健康生活。',
+    ];
+    ctx.fillStyle = '#6B4834';
+    ctx.font = `500 11.5px ${FONT_FAMILY}`;
+    ctx.textAlign = 'left';
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, px + 18, py + 62 + idx * 23);
+    });
+
+    // Confirm button
+    const btnY = py + ph - 48;
+    roundRectPath(ctx, px + 24, btnY, pw - 48, 34, 17);
+    ctx.fillStyle = '#7E4D31';
+    ctx.fill();
+    ctx.fillStyle = '#FFFDF9';
+    ctx.font = `700 12.5px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('我知道了', px + pw / 2, btnY + 17.5);
+    this.hitZones.push({
+      x: px + 24,
+      y: btnY,
+      w: pw - 48,
+      h: 34,
+      onTap: () => {
+        this.activePopover = 'none';
+      },
+    });
+
+    ctx.restore();
+  }
+
+  private drawToastBanner(ctx: CanvasRenderingContext2D, screenW: number, y: number, text: string): void {
+    ctx.save();
+    ctx.font = `600 12px ${FONT_FAMILY}`;
+    const tw = Math.min(screenW - 44, ctx.measureText(text).width + 28);
+    const tx = (screenW - tw) / 2;
+    roundRectPath(ctx, tx, y, tw, 30, 15);
+    ctx.fillStyle = 'rgba(74, 43, 24, 0.88)';
+    ctx.fill();
+    ctx.fillStyle = '#FFFDF9';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fitText(ctx, text, tw - 16), screenW / 2, y + 15.5);
+    ctx.restore();
+  }
+
+  private drawComplianceSplash(
+    ctx: CanvasRenderingContext2D,
+    screenW: number,
+    screenH: number,
+    alpha: number,
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Warm cream studio backdrop
+    const grad = ctx.createLinearGradient(0, 0, 0, screenH);
+    grad.addColorStop(0, '#F5ECE1');
+    grad.addColorStop(1, '#E7D8C7');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, screenW, screenH);
+
+    // Top-left prominent CADPA 8+ emblem on splash
+    const badgeY = Math.max(48, this.platform.layout.topBarY);
+    roundRectPath(ctx, 18, badgeY, 56, 56, 12);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#2F7D4E';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#2F7D4E';
+    ctx.font = `800 19px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('8+', 46, badgeY + 23);
+    ctx.font = `700 9px ${FONT_FAMILY}`;
+    ctx.fillText('适龄提示', 46, badgeY + 43);
+
+    // Center Brand Emblem & Official Game Title
+    const cx = screenW / 2;
+    const cy = screenH * 0.42;
+
+    const orbGrad = ctx.createRadialGradient(cx - 10, cy - 42, 6, cx, cy - 34, 34);
+    orbGrad.addColorStop(0, '#FFD98E');
+    orbGrad.addColorStop(0.55, '#D26E3C');
+    orbGrad.addColorStop(1, '#7B341C');
+    ctx.fillStyle = orbGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 34, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#4A2B18';
+    ctx.font = `800 24px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('红薯捏捏研究所', cx, cy + 26);
+
+    ctx.fillStyle = '#8F6A52';
+    ctx.font = `600 12.5px ${FONT_FAMILY}`;
+    ctx.fillText('8 种真实触感材质 · 治愈系软体工坊', cx, cy + 52);
+
+    // Soft enter prompt pill
+    roundRectPath(ctx, cx - 64, cy + 78, 128, 32, 16);
+    ctx.fillStyle = 'rgba(255, 251, 246, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(139, 92, 67, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#7E4D31';
+    ctx.font = `700 12px ${FONT_FAMILY}`;
+    ctx.fillText('轻触进入工坊', cx, cy + 94.5);
+
+    // Mandatory Official 《健康游戏忠告》 (verbatim exact wording!)
+    const advY = screenH - Math.max(96, this.platform.layout.bottomSafePad + 78);
+    ctx.fillStyle = '#5D3C2A';
+    ctx.font = `700 12px ${FONT_FAMILY}`;
+    ctx.fillText('《健康游戏忠告》', cx, advY);
+
+    ctx.fillStyle = '#7C5844';
+    ctx.font = `500 11px ${FONT_FAMILY}`;
+    ctx.fillText('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。', cx, advY + 21);
+    ctx.fillText('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', cx, advY + 39);
+
+    ctx.restore();
   }
 
   private drawGlassPill(
