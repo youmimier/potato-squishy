@@ -55,7 +55,6 @@ interface GameState {
   remainingShards: number;
   sandCrumbled: boolean;
   resetSignal: number;
-  hasInteracted: boolean;
   /** True while user is actively pressing/dragging/squeezing so non-essential UI softly dims */
   isActivelyPlaying: boolean;
   cabinetOpen: boolean;
@@ -63,7 +62,6 @@ interface GameState {
   materialPanelOpen: boolean;
   variantPanelOpen: boolean;
   settingsOpen: boolean;
-  toastMessage: string | null;
 
   // Actions
   selectToy: (id: ToyId) => void;
@@ -82,7 +80,6 @@ interface GameState {
   setCrustState: (phase: CrustPhase, integrity: number, remainingShards: number) => void;
   setSandCrumbled: (crumbled: boolean) => void;
   triggerRestore: () => void;
-  markInteracted: () => void;
   setActivelyPlaying: (active: boolean) => void;
 
   setSfxVolume: (v: number) => void;
@@ -99,8 +96,6 @@ interface GameState {
   setVariantPanelOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   closeAllPopovers: () => void;
-  showToast: (msg: string) => void;
-  clearToast: () => void;
 }
 
 const createInitialOverrides = (): Record<ToyId, ToyPhysicsParams> => ({
@@ -168,14 +163,12 @@ export const useGameStore = create<GameState>()(
       remainingShards: 0,
       sandCrumbled: false,
       resetSignal: 0,
-      hasInteracted: false,
       isActivelyPlaying: false,
       cabinetOpen: false,
       feelPanelOpen: false,
       materialPanelOpen: false,
       variantPanelOpen: false,
       settingsOpen: false,
-      toastMessage: null,
 
       selectToy: (id) =>
         set((state) => {
@@ -224,7 +217,6 @@ export const useGameStore = create<GameState>()(
               ...state.physicsOverrides,
               [toyId]: materialPresetToPhysics(preset, currentBrittleness),
             },
-            toastMessage: `已切换材质：${preset.name} · ${preset.uiMeta.experienceTip}`,
           };
         }),
 
@@ -241,7 +233,6 @@ export const useGameStore = create<GameState>()(
             triedVariants: alreadyTried
               ? state.triedVariants
               : { ...state.triedVariants, [key]: new Date().toISOString() },
-            toastMessage: `已切换口味：${variant.name}（${variant.tagline}）`,
           };
         }),
 
@@ -282,15 +273,11 @@ export const useGameStore = create<GameState>()(
               collectedAt: nextCollected ? new Date().toISOString() : null,
             },
           },
-          toastMessage: nextCollected
-            ? `已收藏「${TOY_MAP[id].name}」到玩具柜`
-            : `已从收藏移除「${TOY_MAP[id].name}」`,
         }));
       },
 
       recordSquish: (id) =>
         set((state) => ({
-          hasInteracted: true,
           collection: {
             ...state.collection,
             [id]: {
@@ -351,12 +338,7 @@ export const useGameStore = create<GameState>()(
           bagged: true,
           packageState: 'SEALED',
           resetSignal: state.resetSignal + 1,
-          toastMessage: '已复原完整包装与初始状态',
         })),
-
-      markInteracted: () => {
-        if (!get().hasInteracted) set({ hasInteracted: true });
-      },
 
       setActivelyPlaying: (isActivelyPlaying) => {
         if (get().isActivelyPlaying !== isActivelyPlaying) {
@@ -370,7 +352,6 @@ export const useGameStore = create<GameState>()(
       toggleHaptics: () =>
         set((state) => ({
           hapticsEnabled: !state.hapticsEnabled,
-          toastMessage: state.hapticsEnabled ? '已关闭触感震动' : '已开启触感震动',
         })),
       toggleBagged: () =>
         set((state) => {
@@ -384,7 +365,6 @@ export const useGameStore = create<GameState>()(
               : state.crustPhase !== 'intact'
                 ? 'CRACKED'
                 : 'SEALED',
-            toastMessage: nextBagged ? '已重新装入透明正方形塑封袋' : '正在拆开透明塑封袋',
           };
         }),
 
@@ -445,8 +425,6 @@ export const useGameStore = create<GameState>()(
           variantPanelOpen: false,
           settingsOpen: false,
         }),
-      showToast: (toastMessage) => set({ toastMessage }),
-      clearToast: () => set({ toastMessage: null }),
     }),
     {
       name: 'sweet-potato-club-v2',

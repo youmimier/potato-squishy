@@ -1,14 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { StudioScene } from './components/scene/StudioScene';
 import { TopBar } from './components/ui/TopBar';
 import { FeelSlidersPopover } from './components/ui/FeelSlidersPopover';
 import { MaterialPopover } from './components/ui/MaterialPopover';
 import { VariantPopover } from './components/ui/VariantPopover';
 import { BottomDock } from './components/ui/BottomDock';
-import { ToyCabinetModal } from './components/ui/ToyCabinetModal';
 import { DevInspectorPanel } from './components/ui/DevInspectorPanel';
 import { useGameStore } from './store/useGameStore';
 import { asmrAudio } from './engine/asmrAudioEngine';
+
+const ToyCabinetModal = lazy(() =>
+  import('./components/ui/ToyCabinetModal').then((m) => ({ default: m.ToyCabinetModal })),
+);
 
 export const App: React.FC = () => {
   const sfxVolume = useGameStore((s) => s.sfxVolume);
@@ -16,6 +19,7 @@ export const App: React.FC = () => {
   const ambienceEnabled = useGameStore((s) => s.ambienceEnabled);
   const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
   const isActivelyPlaying = useGameStore((s) => s.isActivelyPlaying);
+  const cabinetOpen = useGameStore((s) => s.cabinetOpen);
   const anyPopoverOpen = useGameStore(
     (s) => s.materialPanelOpen || s.variantPanelOpen || s.feelPanelOpen || s.settingsOpen,
   );
@@ -38,23 +42,14 @@ export const App: React.FC = () => {
     asmrAudio.setHapticsEnabled(hapticsEnabled);
   }, [hapticsEnabled]);
 
-  // Unlock Web Audio on very first user gesture (capture phase) & pause/resume on tab background
+  // Pause & resume Web Audio cleanly when mobile browser / WebView goes to background
   useEffect(() => {
-    const onFirstGesture = () => {
-      asmrAudio.unlock();
-    };
     const onVisibility = () => {
       if (document.hidden) asmrAudio.suspend();
       else asmrAudio.resume();
     };
-    window.addEventListener('pointerdown', onFirstGesture, { capture: true, once: true });
-    window.addEventListener('touchstart', onFirstGesture, { capture: true, once: true });
     document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('pointerdown', onFirstGesture, { capture: true });
-      window.removeEventListener('touchstart', onFirstGesture, { capture: true });
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
   return (
@@ -72,7 +67,11 @@ export const App: React.FC = () => {
       <FeelSlidersPopover />
       <VariantPopover />
       <BottomDock />
-      <ToyCabinetModal />
+      {cabinetOpen && (
+        <Suspense fallback={null}>
+          <ToyCabinetModal />
+        </Suspense>
+      )}
       {import.meta.env.DEV && <DevInspectorPanel />}
     </main>
   );

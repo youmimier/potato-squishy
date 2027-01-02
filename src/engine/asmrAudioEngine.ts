@@ -545,20 +545,6 @@ class AsmrAudioEngine {
   }
 
   /**
-   * Backwards-compatible wrapper mapped cleanly to realistic bag-floor fragment collision.
-   */
-  public playShardBounce(size = 0.5, speed = 0.6, bagged = true, fragmentId = 0): void {
-    this.playFragmentCollision({
-      fragmentId,
-      collisionVelocity: speed * 1.6,
-      fragmentMass: Math.pow(Math.max(0.2, size), 3),
-      fragmentSize: size,
-      surface: bagged ? 'bag-floor' : 'table',
-      bagged,
-    });
-  }
-
-  /**
    * 5. 二次碾碎 (continuous fine brittle crunch -> delicate sugar-grit & bag film rub!).
    */
   public playShardCrush(tier: number, intensity = 0.78, bagged = true): void {
@@ -769,78 +755,6 @@ class AsmrAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     src.connect(bp).connect(g).connect(this.sfxBus);
-  }
-
-  /**
-   * 切开：短促清脆的划开声 + 轻拨弦。
-   */
-  public playSlice(): void {
-    if (!this.canTrigger('slice', 120)) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus || !this.whiteBuf) return;
-
-    const now = ctx.currentTime;
-    const dur = 0.12;
-    this.trackVoice(dur);
-
-    const src = this.spawnNoise(ctx, this.whiteBuf, dur);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1800, now);
-    hp.frequency.exponentialRampToValueAtTime(4200, now + dur);
-
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.14, now + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    src.connect(hp).connect(g).connect(this.sfxBus);
-
-    const pluck = ctx.createOscillator();
-    pluck.type = 'sine';
-    pluck.frequency.setValueAtTime(880, now + 0.03);
-    pluck.frequency.exponentialRampToValueAtTime(1320, now + 0.09);
-    const pg = ctx.createGain();
-    pg.gain.setValueAtTime(0.001, now + 0.03);
-    pg.gain.linearRampToValueAtTime(0.07, now + 0.04);
-    pg.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
-    pluck.connect(pg).connect(this.sfxBus);
-    pluck.start(now + 0.03);
-    pluck.stop(now + 0.18);
-  }
-
-  /**
-   * 摇晃脱模：Q 弹的低频晃动声。
-   */
-  public playShake(): void {
-    if (!this.canTrigger('shake', 160)) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxBus) return;
-
-    const now = ctx.currentTime;
-    const dur = 0.42;
-    this.trackVoice(dur);
-
-    const osc = ctx.createOscillator();
-    const lfo = ctx.createOscillator();
-    const lfoG = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(150, now);
-    osc.frequency.exponentialRampToValueAtTime(210, now + 0.12);
-    osc.frequency.exponentialRampToValueAtTime(140, now + dur);
-    lfo.frequency.value = 13;
-    lfoG.gain.setValueAtTime(34, now);
-    lfoG.gain.exponentialRampToValueAtTime(1, now + dur);
-    lfo.connect(lfoG).connect(osc.frequency);
-
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.16, now + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(g).connect(this.sfxBus);
-    osc.start(now);
-    lfo.start(now);
-    osc.stop(now + dur + 0.02);
-    lfo.stop(now + dur + 0.02);
   }
 
   /**

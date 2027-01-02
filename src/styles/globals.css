@@ -871,100 +871,6 @@ body,
   color: #fffdf9;
 }
 
-/* ==================== Crispy Status & Onboarding ==================== */
-.crispy-status-pill {
-  position: fixed;
-  top: calc(106px + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 15;
-  max-width: calc(100vw - 28px);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(255, 249, 240, 0.84);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(217, 149, 101, 0.26);
-  box-shadow: 0 6px 20px rgba(176, 105, 42, 0.09);
-  pointer-events: none;
-  transition: opacity 0.28s ease, transform 0.28s ease;
-}
-
-.crispy-status-icon {
-  color: #d68536;
-  flex-shrink: 0;
-}
-
-.crispy-status-text {
-  font-size: 12px;
-  font-weight: 600;
-  color: #7d471d;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.crispy-progress-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.crispy-bar {
-  width: 66px;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(176, 105, 42, 0.18);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.crispy-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #e59643, #c46224);
-  transition: width 0.2s ease;
-}
-
-.onboarding-hint {
-  position: fixed;
-  bottom: calc(134px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 12;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: rgba(255, 250, 244, 0.72);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--border-soft);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--caramel-brown);
-  white-space: nowrap;
-  pointer-events: none;
-  transition:
-    opacity 0.55s ease,
-    transform 0.55s ease;
-}
-
-.onboarding-hint i {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: rgba(139, 92, 67, 0.35);
-}
-
-.onboarding-hint.is-hidden {
-  opacity: 0;
-  transform: translate(-50%, 6px);
-}
-
 /* ==================== Bottom Dock ==================== */
 .bottom-dock-wrap {
   position: fixed;
@@ -1445,24 +1351,6 @@ body,
   color: var(--caramel-deep);
 }
 
-/* ==================== Toast ==================== */
-.toast-pill {
-  position: fixed;
-  top: calc(116px + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 50;
-  padding: 9px 18px;
-  border-radius: 999px;
-  background: rgba(94, 58, 40, 0.9);
-  color: #fffaf4;
-  font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: 0 10px 26px rgba(94, 58, 40, 0.24);
-  pointer-events: none;
-  animation: popIn 0.2s ease;
-}
-
 /* ==================== V2.2 进度条 / 口味变体 / 下一个 ==================== */
 .shelf-art-wrap {
   display: flex;
@@ -1694,24 +1582,6 @@ body,
     display: none;
   }
 
-  .crispy-status-pill {
-    top: calc(100px + env(safe-area-inset-top));
-    padding: 7px 12px;
-  }
-
-  .crispy-status-text {
-    font-size: 11px;
-    white-space: normal;
-    text-align: center;
-  }
-
-  .onboarding-hint {
-    font-size: 11px;
-    gap: 6px;
-    padding: 6px 12px;
-    bottom: calc(126px + env(safe-area-inset-bottom));
-  }
-
   .control-bar {
     gap: 2px;
     padding: 4px 5px;
@@ -1765,7 +1635,6 @@ body,
 
 /* ==================== V2.1 Focus-Mode UI Dimming & Feedback ==================== */
 .app-shell.is-playing .top-bar,
-.app-shell.is-playing .crispy-status-pill,
 .app-shell.is-playing .bottom-dock-wrap {
   opacity: 0.26;
   pointer-events: none;

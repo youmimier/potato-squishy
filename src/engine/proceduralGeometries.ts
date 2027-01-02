@@ -83,67 +83,6 @@ function fbm3(x: number, y: number, z: number): number {
   );
 }
 
-/**
- * 1:1 Organic Roasted Sweet Potato Tuber Evaluator (compact palm-sized proportions fitting cleanly inside the square pouch!):
- * - Natural asymmetric fusiform root body (~2.15 length, ~0.78 height, ~0.88 depth)
- * - Left end blunt snapped stem-neck; right end organic curved tapered root-tail
- * - Natural baking shrinkage grooves, tuber knuckles, and a recessed upper-front cracked honey seam!
- */
-export function evaluateSweetPotatoPoint(
-  ux: number,
-  uy: number,
-  uz: number,
-  scaleOffset = 1.0,
-): THREE.Vector3 {
-  const absX = Math.abs(ux);
-  const theta = Math.atan2(uy, uz);
-
-  const sideAsym = ux < 0 ? 0.94 : 1.06;
-  const taperBase = Math.max(0.018, 1 - Math.pow(absX, 2.08) * (ux > 0 ? 0.9 : 0.83));
-  const taper = Math.pow(taperBase, 0.52) * (1.03 - ux * 0.08);
-
-  const tipPinch = THREE.MathUtils.smoothstep(absX, 0.86, 1.0);
-  const tipRadiusScale = 1 - tipPinch * (ux > 0 ? 0.42 : 0.26);
-
-  const bendY = (ux * ux - 0.34) * 0.14 + Math.sin(ux * 2.4 + 0.3) * 0.035;
-  const bendZ = Math.sin(ux * 2.6 - 0.35) * 0.075;
-
-  // Natural tuber knuckles & longitudinal roasted shrinkage ridges
-  const lump = (fbm3(ux * 2.3 + 0.7, uy * 2.3 - 1.1, uz * 2.3 + 2.3) - 0.5) * 0.17;
-  const groove =
-    Math.sin(theta * 6 + ux * 1.2 + fbm3(ux * 3, uy * 3, uz * 3) * 2.0) *
-    0.028 *
-    (1 - absX * 0.65);
-  const wrinkle = (fbm3(ux * 8.5 + 2.1, theta * 2.4, uz * 6.5) - 0.5) * 0.026 * (1 - tipPinch * 0.7);
-
-  let x = ux * 1.08 * sideAsym;
-  let y = uy * 0.44 * taper * tipRadiusScale + bendY;
-  let z = uz * 0.5 * taper * tipRadiusScale + bendZ;
-
-  // Subtle recessed split seam on upper-front shoulder where golden moist flesh peeks out
-  const su = (ux - 0.05) / 0.46;
-  const sv = (uy - 0.66) / 0.26;
-  const sw = (uz - 0.36) / 0.36;
-  const splitR2 = su * su + sv * sv + sw * sw;
-  let splitDent = 0;
-  if (splitR2 < 1.0 && scaleOffset <= 1.01) {
-    const t = 1 - splitR2;
-    splitDent = -0.055 * t * t;
-  }
-
-  // Gentle flattened resting underside
-  if (y < -0.3) {
-    y = -0.3 + (y + 0.3) * 0.3;
-  }
-
-  const radial = (1 + lump + groove + wrinkle + splitDent) * scaleOffset;
-  x *= (1 + lump * 0.18) * scaleOffset;
-  y *= radial;
-  z *= radial;
-
-  return new THREE.Vector3(x, y, z);
-}
-
 export function createToyGeometry(toyId: ToyId, variant?: ToyVariant): THREE.BufferGeometry {
   let geo: THREE.BufferGeometry;
   if (toyId === 'roasted-sweet-potato') {

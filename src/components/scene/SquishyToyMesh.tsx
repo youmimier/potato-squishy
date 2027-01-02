@@ -64,7 +64,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const interactionMode = useGameStore((s) => s.interactionMode);
   const resetSignal = useGameStore((s) => s.resetSignal);
   const recordSquish = useGameStore((s) => s.recordSquish);
-  const markInteracted = useGameStore((s) => s.markInteracted);
   const setPackagePressed = useGameStore((s) => s.setPackagePressed);
   const setActivelyPlaying = useGameStore((s) => s.setActivelyPlaying);
   const setSandCrumbled = useGameStore((s) => s.setSandCrumbled);
@@ -233,6 +232,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
   const scratchLocalDelta = useMemo(() => new THREE.Vector3(), []);
   const scratchInvMatrix = useMemo(() => new THREE.Matrix4(), []);
   const scratchCamDir = useMemo(() => new THREE.Vector3(), []);
+  const scratchSandScale = useMemo(() => new THREE.Vector3(), []);
 
   // DEV diagnostic handle for automated Material Lab verification (tree-shaken in prod)
   useEffect(() => {
@@ -394,7 +394,6 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     e.stopPropagation();
-    markInteracted();
 
     const mesh = meshRef.current;
     if (!mesh) return;
@@ -537,10 +536,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       if (materialPresetId === 'kinetic-sand' && now - lastSandEmitMsRef.current > 145) {
         lastSandEmitMsRef.current = now;
         physicsController.sandCompaction = Math.min(1.0, physicsController.sandCompaction + 0.022);
+        scratchSandScale.set(sandScaleXZ, sandScaleY, sandScaleXZ);
         sandBurstQueueRef.current.push({
-          localPoint: localHitPointRef.current
-            .clone()
-            .multiply(new THREE.Vector3(sandScaleXZ, sandScaleY, sandScaleXZ)),
+          localPoint: localHitPointRef.current.clone().multiply(scratchSandScale),
           localNormal: localHitNormalRef.current.clone(),
           amount: 14,
         });

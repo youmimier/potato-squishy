@@ -81,7 +81,67 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     () => new THREE.Color(variant.shellEmissive ?? '#000000'),
     [variant],
   );
-  const tintShardColor = (hex: string) => new THREE.Color(hex).multiply(shellTintColor);
+  // Shared dual-material pool keyed by palette hex + opacity bucket (cuts 70+ physical materials down to ~10!)
+  const shardMaterialPoolRef = useRef<Map<string, [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial]>>(
+    new Map(),
+  );
+  useEffect(() => {
+    const pool = shardMaterialPoolRef.current;
+    return () => {
+      pool.forEach(([m0, m1]) => {
+        m0.dispose();
+        m1.dispose();
+      });
+      pool.clear();
+    };
+  }, [shellTintColor]);
+
+  const getShardMaterialPair = (
+    hex: string,
+    opacity: number,
+  ): [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial] => {
+    const opBucket = Math.round(opacity * 12) / 12;
+    const key = `${hex}:${opBucket.toFixed(2)}`;
+    const existing = shardMaterialPoolRef.current.get(key);
+    if (existing) return existing;
+
+    const faceColor = new THREE.Color(hex).multiply(shellTintColor);
+    const edgeColor = computeFrostedEdgeColor(faceColor);
+    const faceMat = new THREE.MeshPhysicalMaterial({
+      color: faceColor,
+      emissive: faceColor,
+      emissiveIntensity: 0.14,
+      roughness: 0.045,
+      metalness: 0.0,
+      ior: 1.54,
+      reflectivity: 1.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.022,
+      envMapIntensity: 2.45,
+      transparent: true,
+      opacity: opBucket,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const edgeMat = new THREE.MeshPhysicalMaterial({
+      color: edgeColor,
+      emissive: edgeColor,
+      emissiveIntensity: 0.08,
+      roughness: 0.28,
+      metalness: 0.0,
+      ior: 1.52,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.2,
+      envMapIntensity: 1.65,
+      transparent: true,
+      opacity: Math.min(0.76, opBucket + 0.08),
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const pair: [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial] = [faceMat, edgeMat];
+    shardMaterialPoolRef.current.set(key, pair);
+    return pair;
+  };
   const { camera, gl } = useThree();
   const resetSignal = useGameStore((s) => s.resetSignal);
   const setCrustState = useGameStore((s) => s.setCrustState);
@@ -90,7 +150,6 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   const recordCrustCrack = useGameStore((s) => s.recordCrustCrack);
   const recordShardCrush = useGameStore((s) => s.recordShardCrush);
   const recordSquish = useGameStore((s) => s.recordSquish);
-  const markInteracted = useGameStore((s) => s.markInteracted);
   const shardInspect = useDebugStore((s) => (import.meta.env.DEV ? s.shardInspect : false));
 
   const cosRot = Math.cos(potatoRotY);
@@ -119,6 +178,12 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
   const crumbsRef = useRef<InstancedCrumbData[]>([]);
   const dummyObj = useMemo(() => new THREE.Object3D(), []);
   const zeroMatrix = useMemo(() => new THREE.Matrix4().makeScale(0, 0, 0), []);
+  // Pre-allocated scratch objects for zero-GC pointermove raycasting
+  const shellRaycaster = useMemo(() => new THREE.Raycaster(), []);
+  const shellNdc = useMemo(() => new THREE.Vector2(), []);
+  const shellDragPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), []);
+  const shellDragHit = useMemo(() => new THREE.Vector3(), []);
+  const shellDragDelta = useMemo(() => new THREE.Vector3(), []);
 
   // Integrity & holding state
   const integrityRef = useRef(1.0);
@@ -397,20 +462,21 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         return;
       }
       const rect = gl.domElement.getBoundingClientRect();
-      const ndcX = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      const ndcY = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-      const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -lastShellHitWorldRef.current.z);
-      const hit = new THREE.Vector3();
-      if (raycaster.ray.intersectPlane(plane, hit)) {
-        const delta = hit.clone().sub(shellLastWorldRef.current);
-        if (delta.length() < 1.25) {
-          shellDragDistRef.current += delta.length();
-          shellSwipeDxRef.current += delta.x;
-          shellSwipeDyRef.current += delta.y;
+      shellNdc.set(
+        ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+        -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      shellRaycaster.setFromCamera(shellNdc, camera);
+      shellDragPlane.constant = -lastShellHitWorldRef.current.z;
+      if (shellRaycaster.ray.intersectPlane(shellDragPlane, shellDragHit)) {
+        shellDragDelta.copy(shellDragHit).sub(shellLastWorldRef.current);
+        const len = shellDragDelta.length();
+        if (len < 1.25) {
+          shellDragDistRef.current += len;
+          shellSwipeDxRef.current += shellDragDelta.x;
+          shellSwipeDyRef.current += shellDragDelta.y;
         }
-        shellLastWorldRef.current.copy(hit);
+        shellLastWorldRef.current.copy(shellDragHit);
       }
     };
 
@@ -521,7 +587,6 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     e.stopPropagation();
-    markInteracted();
     recordSquish('crispy-sweet-potato');
 
     const mesh = shellMeshRef.current;
@@ -570,7 +635,6 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     e.stopPropagation();
-    markInteracted();
 
     const idx = shardsRef.current.findIndex((s) => s.id === shardId);
     if (idx === -1) return;
@@ -1066,65 +1130,26 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
         </mesh>
       )}
 
-      {/* Tier 0 (Large Curved Shell Plates) & Tier 1 (Medium Irregular Shards): Dual-Material Glossy Face + Frosted Cross-Section Edge! */}
-      {shards.map((shard) => {
-        const faceColor = tintShardColor(shard.color);
-        const edgeColor = computeFrostedEdgeColor(faceColor);
-        return (
-          <mesh
-            key={shard.id}
-            ref={(el) => {
-              if (el) shardMeshRefs.current.set(shard.id, el);
-              else shardMeshRefs.current.delete(shard.id);
-            }}
-            geometry={shardVariants[shard.variant % shardVariants.length]}
-            position={shard.position}
-            rotation={shard.rotation}
-            scale={shard.scale}
-            visible={shard.released}
-            castShadow
-            receiveShadow
-            renderOrder={5}
-            onPointerDown={(e) => handleShardPointerDown(shard.id, e)}
-          >
-            {/* Group 0: Glossy caramelized top & bottom glazed faces */}
-            <meshPhysicalMaterial
-              attach="material-0"
-              color={faceColor}
-              emissive={faceColor}
-              emissiveIntensity={0.14}
-              roughness={0.045}
-              metalness={0.0}
-              ior={1.54}
-              reflectivity={1.0}
-              clearcoat={1.0}
-              clearcoatRoughness={0.022}
-              envMapIntensity={2.45}
-              transparent
-              opacity={shard.opacity}
-              depthWrite={false}
-              side={THREE.DoubleSide}
-            />
-            {/* Group 1: Translucent frosted crystallized fractured cross-section rim! */}
-            <meshPhysicalMaterial
-              attach="material-1"
-              color={edgeColor}
-              emissive={edgeColor}
-              emissiveIntensity={0.08}
-              roughness={0.28}
-              metalness={0.0}
-              ior={1.52}
-              clearcoat={0.48}
-              clearcoatRoughness={0.2}
-              envMapIntensity={1.65}
-              transparent
-              opacity={Math.min(0.76, shard.opacity + 0.08)}
-              depthWrite={false}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        );
-      })}
+      {/* Tier 0 (Large Curved Shell Plates) & Tier 1 (Medium Irregular Shards): Shared Dual-Material Pool (Glossy Face + Frosted Edge)! */}
+      {shards.map((shard) => (
+        <mesh
+          key={shard.id}
+          ref={(el) => {
+            if (el) shardMeshRefs.current.set(shard.id, el);
+            else shardMeshRefs.current.delete(shard.id);
+          }}
+          geometry={shardVariants[shard.variant % shardVariants.length]}
+          material={getShardMaterialPair(shard.color, shard.opacity)}
+          position={shard.position}
+          rotation={shard.rotation}
+          scale={shard.scale}
+          visible={shard.released}
+          castShadow
+          receiveShadow
+          renderOrder={5}
+          onPointerDown={(e) => handleShardPointerDown(shard.id, e)}
+        />
+      ))}
 
       {/* Tier 2: Small Thin Translucent Amber Chips (Single InstancedMesh Draw Call!) */}
       <instancedMesh
