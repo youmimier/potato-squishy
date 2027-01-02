@@ -9,6 +9,7 @@ import {
 import { MaterialVisualController } from '../../engine/materialVisualController';
 import { MaterialPhysicsController } from '../../engine/materialPhysicsController';
 import { prewarmMaterialMicroTextures } from '../../engine/materialMicroTextures';
+import { getDevicePerfProfile } from '../../engine/devicePerf';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
@@ -363,13 +364,18 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       }
     };
 
+    const onMultiTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) finishDrag();
+    };
     window.addEventListener('pointerup', finishDrag);
     window.addEventListener('pointercancel', finishDrag);
     window.addEventListener('pointermove', handleWindowPointerMove);
+    window.addEventListener('touchstart', onMultiTouchStart, { passive: true });
     return () => {
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
       window.removeEventListener('pointermove', handleWindowPointerMove);
+      window.removeEventListener('touchstart', onMultiTouchStart);
       onToyDragStateChange(false);
     };
   }, [
@@ -598,6 +604,9 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     // Sync LIVE deformed toy surface (and/or sculptable 100% kinetic sand mound!) into SweetPotatoSurfaceField
     // so FrontFilm drapes cleanly over both solid toys and completely crumbled sand piles!
+    const hfStride = getDevicePerfProfile().heightfieldStride;
+    const shouldSyncThisFrame =
+      fieldSyncedFramesRef.current < 8 || fieldSyncedFramesRef.current % hfStride === 0;
     if (
       bagged &&
       surfaceFieldRef &&
@@ -606,13 +615,15 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
         fieldSyncedFramesRef.current < 8 ||
         (materialPresetId === 'kinetic-sand' && (compaction > 0.005 || physicsController.sandReshaping)))
     ) {
-      const secondary =
-        materialPresetId === 'kinetic-sand'
-          ? sandMoundMeshRef.current
-          : coveredByCrust
-            ? crispyShellMeshRef?.current ?? null
-            : null;
-      surfaceFieldRef.current.updateFromMesh(mesh, secondary);
+      if (shouldSyncThisFrame) {
+        const secondary =
+          materialPresetId === 'kinetic-sand'
+            ? sandMoundMeshRef.current
+            : coveredByCrust
+              ? crispyShellMeshRef?.current ?? null
+              : null;
+        surfaceFieldRef.current.updateFromMesh(mesh, secondary);
+      }
       fieldSyncedFramesRef.current++;
     }
 

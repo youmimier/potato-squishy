@@ -509,13 +509,26 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       }
       shellActivePointerRef.current = null;
     };
+    const onMultiTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        isPressingShellRef.current = false;
+        isSweepingRef.current = false;
+        shellActivePointerRef.current = null;
+        pouchBridgeRef.current.active = false;
+        setPackagePressed(false);
+        setActivelyPlaying(false);
+        onInteractingChange(false);
+      }
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('touchstart', onMultiTouchStart, { passive: true });
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('touchstart', onMultiTouchStart);
       onInteractingChange(false);
     };
   }, [camera, gl, onInteractingChange, shattered]);

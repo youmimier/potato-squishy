@@ -7,6 +7,7 @@ import { SquishyToyMesh } from './SquishyToyMesh';
 import { CrispyCrustLayer } from './CrispyCrustLayer';
 import { PackageWrapper, createPouchTouchBridge } from './PackageWrapper';
 import { SweetPotatoSurfaceField } from '../../engine/plasticBagEngine';
+import { getDevicePerfProfile, type DevicePerfProfile } from '../../engine/devicePerf';
 import { useGameStore } from '../../store/useGameStore';
 import { useDebugStore } from '../../store/useDebugStore';
 import { TOY_MAP } from '../../data/toys';
@@ -91,6 +92,7 @@ const StudioTabletopStage: React.FC<{ tint?: string }> = ({ tint = '#FFFFFF' }) 
 interface StageRigProps {
   onInteractingChange: (active: boolean) => void;
   orbitEnabled: boolean;
+  perf: DevicePerfProfile;
 }
 
 const CAMERA_PRESET_POS: Record<'default' | 'closeup' | 'angle', THREE.Vector3> = {
@@ -100,7 +102,7 @@ const CAMERA_PRESET_POS: Record<'default' | 'closeup' | 'angle', THREE.Vector3> 
 };
 const CAMERA_TARGET = new THREE.Vector3(0, 0.32, 0);
 
-const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }) => {
+const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled, perf }) => {
   const { camera, size } = useThree();
   const currentToyId = useGameStore((s) => s.currentToyId);
   const physics = useGameStore((s) => s.physicsOverrides[s.currentToyId]);
@@ -211,8 +213,8 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         position={isSideLight ? [-5.4, 2.0, 1.5] : [-3.8, 5.2, 3.6]}
         intensity={isSideLight ? 1.9 : 1.48}
         color="#FFF9F0"
-        castShadow
-        shadow-mapSize={[1024, 1024]}
+        castShadow={perf.enableDirectionalShadows}
+        shadow-mapSize={[perf.shadowMapSize, perf.shadowMapSize]}
         shadow-radius={4}
         shadow-camera-near={1}
         shadow-camera-far={16}
@@ -238,7 +240,7 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
       />
 
       {/* Slender Strip-Softbox Studio Environment (authentic soft elongated reflections on transparent film & candy!) */}
-      <Environment resolution={256} frames={1}>
+      <Environment resolution={perf.envResolution} frames={1}>
         <Lightformer
           form="rect"
           intensity={2.45}
@@ -307,14 +309,14 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
 
         <ContactShadows
           key={currentToyId}
-          frames={2}
+          frames={perf.tier === 'low' ? 1 : 2}
           position={[0, 0.004, 0]}
           opacity={0.44}
           scale={5.4}
           blur={1.65}
           far={2.2}
           color="#4A3424"
-          resolution={256}
+          resolution={perf.contactShadowResolution}
         />
       </group>
 
@@ -327,6 +329,10 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled }
         dampingFactor={0.068}
         rotateSpeed={0.72}
         zoomSpeed={0.72}
+        touches={{
+          ONE: THREE.TOUCH.ROTATE,
+          TWO: THREE.TOUCH.DOLLY_ROTATE,
+        }}
         target={[0, 0.32, 0]}
         minDistance={1.52}
         maxDistance={Math.max(4.8, 4.8 * portraitScale)}
@@ -348,13 +354,58 @@ export const StudioScene: React.FC = () => {
   );
   const variant = getVariant(currentToyId, variantId);
 
+  const perf = useMemo(() => getDevicePerfProfile(), []);
   const [isInteractingWithToy, setIsInteractingWithToy] = useState(false);
+  const [isMultiTouch, setIsMultiTouch] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
+
+  // Instant two-finger rotate/zoom on mobile: 1 finger squishes, 2 fingers rotate & pinch-zoom!
+  useEffect(() => {
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        setIsMultiTouch(true);
+        setIsInteractingWithToy(false);
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        setIsMultiTouch(false);
+      }
+    };
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, []);
+
+  // Guard WebGL context loss/restoration (prevents permanent black screen after mobile app switching)
+  useEffect(() => {
+    if (!canvasEl) return;
+    const handleLost = (ev: Event) => {
+      ev.preventDefault();
+      setContextLost(true);
+    };
+    const handleRestored = () => {
+      setContextLost(false);
+    };
+    canvasEl.addEventListener('webglcontextlost', handleLost, false);
+    canvasEl.addEventListener('webglcontextrestored', handleRestored, false);
+    return () => {
+      canvasEl.removeEventListener('webglcontextlost', handleLost, false);
+      canvasEl.removeEventListener('webglcontextrestored', handleRestored, false);
+    };
+  }, [canvasEl]);
 
   const handleInteractingChange = useCallback((active: boolean) => {
     setIsInteractingWithToy(active);
   }, []);
 
-  const orbitEnabled = interactionMode === 'orbit' || !isInteractingWithToy;
+  const orbitEnabled = interactionMode === 'orbit' || isMultiTouch || !isInteractingWithToy;
 
   return (
     <div
@@ -364,21 +415,30 @@ export const StudioScene: React.FC = () => {
       }}
     >
       <Canvas
-        shadows
-        dpr={[1, 1.5]}
+        shadows={perf.enableDirectionalShadows}
+        dpr={perf.dpr}
         camera={{ position: [0.14, 1.98, 2.84], fov: 31, near: 0.1, far: 40 }}
         gl={{
-          antialias: true,
+          antialias: perf.tier !== 'low',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.0,
           powerPreference: 'high-performance',
+        }}
+        onCreated={({ gl }) => {
+          setCanvasEl(gl.domElement);
         }}
       >
         <StageRig
           onInteractingChange={handleInteractingChange}
           orbitEnabled={orbitEnabled}
+          perf={perf}
         />
       </Canvas>
+      {contextLost && (
+        <div className="webgl-recover-overlay" role="status">
+          <span>正在恢复 3D 画面…</span>
+        </div>
+      )}
     </div>
   );
 };
