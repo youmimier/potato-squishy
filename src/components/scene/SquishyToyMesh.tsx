@@ -413,6 +413,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
     const localPoint = mesh.worldToLocal(e.point.clone());
     localHitPointRef.current.copy(localPoint);
+    asmrAudio.setSpatialPan(e.point.x * 0.45);
 
     const worldNormal = e.face
       ? e.face.normal.clone().transformDirection(mesh.matrixWorld).normalize()
@@ -552,6 +553,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
 
       if (stretchEnergy > 0.07 && now - lastAudioTimeRef.current > 120) {
         const dynSpeed = Math.min(1, stretchEnergy * 2.4 * activePreset.audioProfile.stretchGain);
+        asmrAudio.setSpatialPan(localHitPointRef.current.x * 0.45);
         asmrAudio.playStretch(activePreset.materialId, dynSpeed);
         if (bagged) asmrAudio.playPlasticRub(Math.min(1, stretchEnergy * 2.2));
         lastAudioTimeRef.current = now;
@@ -565,6 +567,7 @@ export const SquishyToyMesh: React.FC<SquishyToyMeshProps> = ({
       ) {
         // Sustained hold -> triggers Heavy Press acoustic voice (>= 0.56)!
         const pressForce = THREE.MathUtils.clamp(0.58 + holdTimeRef.current * 0.36, 0.58, 0.96);
+        asmrAudio.setSpatialPan(localHitPointRef.current.x * 0.45);
         asmrAudio.playSquish(activePreset.materialId, pressForce);
         if (bagged) asmrAudio.playPlasticCrinkle(pressForce * 0.65);
         lastAudioTimeRef.current = now;

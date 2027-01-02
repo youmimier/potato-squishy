@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { TOYS } from '../../data/toys';
+import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 
 export const BottomDock: React.FC = () => {
@@ -22,6 +23,7 @@ export const BottomDock: React.FC = () => {
   const crustPhase = useGameStore((s) => s.crustPhase);
   const sandCrumbled = useGameStore((s) => s.sandCrumbled);
   const bagged = useGameStore((s) => s.bagged);
+  const variantByToy = useGameStore((s) => s.variantByToy);
 
   const selectToy = useGameStore((s) => s.selectToy);
   const setInteractionMode = useGameStore((s) => s.setInteractionMode);
@@ -63,6 +65,7 @@ export const BottomDock: React.FC = () => {
       <nav className="toy-switcher-strip" aria-label="切换捏捏玩具">
         {TOYS.map((toy) => {
           const active = toy.id === currentToyId;
+          const v = getVariant(toy.id, variantByToy[toy.id] ?? DEFAULT_VARIANT_ID[toy.id]);
           return (
             <button
               key={toy.id}
@@ -73,7 +76,7 @@ export const BottomDock: React.FC = () => {
               <span
                 className="toy-chip-swatch"
                 style={{
-                  background: `radial-gradient(circle at 32% 30%, ${toy.palette.highlight}, ${toy.palette.primary} 65%, ${toy.palette.secondary})`,
+                  background: `radial-gradient(circle at 32% 30%, ${v.palette.highlight}, ${v.palette.primary} 65%, ${v.palette.secondary})`,
                 }}
               />
               <span className="toy-chip-label">{toy.name}</span>

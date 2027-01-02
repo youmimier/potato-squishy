@@ -11,6 +11,7 @@ import {
 import { useGameStore } from '../../store/useGameStore';
 import { TOYS, TOY_MAP } from '../../data/toys';
 import { DEFAULT_TOY_MATERIAL_PRESET, MATERIAL_PRESET_MAP } from '../../data/materialPresets';
+import { DEFAULT_VARIANT_ID, getVariant } from '../../data/variants';
 import { asmrAudio } from '../../engine/asmrAudioEngine';
 
 export const TopBar: React.FC = () => {
@@ -31,6 +32,10 @@ export const TopBar: React.FC = () => {
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
 
   const toy = TOY_MAP[currentToyId];
+  const variantId = useGameStore(
+    (s) => s.variantByToy[s.currentToyId] ?? DEFAULT_VARIANT_ID[s.currentToyId],
+  );
+  const variant = getVariant(currentToyId, variantId);
   const activePresetId = useGameStore(
     (s) => s.materialPresets[s.currentToyId] ?? DEFAULT_TOY_MATERIAL_PRESET[s.currentToyId],
   );
@@ -53,7 +58,7 @@ export const TopBar: React.FC = () => {
         <span
           className="brand-dot"
           style={{
-            background: `linear-gradient(135deg, ${toy.palette.highlight}, ${toy.palette.primary})`,
+            background: `linear-gradient(135deg, ${variant.palette.highlight}, ${variant.palette.primary})`,
           }}
         />
         <div className="brand-text">
@@ -62,10 +67,10 @@ export const TopBar: React.FC = () => {
         </div>
       </div>
 
-      {/* Active Toy Title & Favorite */}
+      {/* Active Toy Title (synced with active flavor variant!) & Favorite */}
       <div className="toy-header-pill">
         <div className="toy-header-meta">
-          <h1 className="toy-header-name">{toy.name}</h1>
+          <h1 className="toy-header-name">{variant.name}</h1>
           <span className="toy-header-tag">{activeTag}</span>
         </div>
         <button

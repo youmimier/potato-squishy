@@ -7,6 +7,7 @@ import { VariantPopover } from './components/ui/VariantPopover';
 import { BottomDock } from './components/ui/BottomDock';
 import { DevInspectorPanel } from './components/ui/DevInspectorPanel';
 import { useGameStore } from './store/useGameStore';
+import { TOYS } from './data/toys';
 import { asmrAudio } from './engine/asmrAudioEngine';
 
 const ToyCabinetModal = lazy(() =>
@@ -42,14 +43,56 @@ export const App: React.FC = () => {
     asmrAudio.setHapticsEnabled(hapticsEnabled);
   }, [hapticsEnabled]);
 
-  // Pause & resume Web Audio cleanly when mobile browser / WebView goes to background
+  // Unlock Web Audio on very first user gesture (capture phase) & pause/resume on tab background
   useEffect(() => {
+    const onFirstGesture = () => {
+      asmrAudio.unlock();
+    };
     const onVisibility = () => {
       if (document.hidden) asmrAudio.suspend();
       else asmrAudio.resume();
     };
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, once: true });
+    window.addEventListener('touchstart', onFirstGesture, { capture: true, once: true });
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture, { capture: true });
+      window.removeEventListener('touchstart', onFirstGesture, { capture: true });
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // Crisp desktop keyboard shortcuts (1-4 switch toy, R restore, B bag toggle, M mute, Esc close popovers)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const s = useGameStore.getState();
+      if (key === 'escape') {
+        s.closeAllPopovers();
+        if (s.cabinetOpen) s.setCabinetOpen(false);
+      } else if (key === 'r') {
+        s.triggerRestore();
+        asmrAudio.playUiChime('restore');
+      } else if (key === 'b') {
+        s.toggleBagged();
+        asmrAudio.playPlasticCrinkle(0.72);
+      } else if (key === 'm') {
+        s.toggleMuted();
+      } else if (key >= '1' && key <= '4') {
+        const toy = TOYS[Number(key) - 1];
+        if (toy && toy.id !== s.currentToyId) {
+          s.selectToy(toy.id);
+          asmrAudio.playUiChime('switch');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   return (

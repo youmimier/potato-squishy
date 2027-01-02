@@ -27,6 +27,7 @@ class AsmrAudioEngine {
   private masterGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private warmthShelf: BiquadFilterNode | null = null;
+  private spatialPanner: StereoPannerNode | null = null;
   private crispyInitialized = false;
   /** Dedicated balanced sub-bus for plastic bag crinkle & rub (sits naturally around food SFX, never harsh!) */
   private bagBus: GainNode | null = null;
@@ -117,7 +118,20 @@ class AsmrAudioEngine {
         }
       }, 120);
 
-      warmthShelf.connect(compressor);
+      // Subtle stereo spatial panner so left/right finger touch pans ASMR binaurally on headphones!
+      if (typeof this.ctx.createStereoPanner === 'function') {
+        try {
+          this.spatialPanner = this.ctx.createStereoPanner();
+          this.spatialPanner.pan.value = 0;
+          warmthShelf.connect(this.spatialPanner);
+          this.spatialPanner.connect(compressor);
+        } catch {
+          this.spatialPanner = null;
+          warmthShelf.connect(compressor);
+        }
+      } else {
+        warmthShelf.connect(compressor);
+      }
       compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
@@ -387,6 +401,16 @@ class AsmrAudioEngine {
     const quasi = ((this.variationStep * 0.6180339887) % 1) - 0.5;
     const micro = (Math.random() - 0.5) * 0.35;
     return 1 + (quasi + micro) * spread;
+  }
+
+  /**
+   * Smoothly positions ASMR stereo field based on horizontal touch coordinate (-1..+1 -> ±0.46 pan).
+   * Gives headphones & stereo speakers subtle, natural left-right binaural presence!
+   */
+  public setSpatialPan(panX: number): void {
+    if (!this.spatialPanner || !this.ctx) return;
+    const clamped = Math.max(-0.46, Math.min(0.46, panX));
+    this.spatialPanner.pan.setTargetAtTime(clamped, this.ctx.currentTime, 0.018);
   }
 
   /**

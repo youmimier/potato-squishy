@@ -108,6 +108,7 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled, 
   const physics = useGameStore((s) => s.physicsOverrides[s.currentToyId]);
   const crustPhase = useGameStore((s) => s.crustPhase);
   const bagged = useGameStore((s) => s.bagged);
+  const resetSignal = useGameStore((s) => s.resetSignal);
 
   const lightingMode = useDebugStore((s) => (import.meta.env.DEV ? s.lightingMode : 'normal'));
   const cameraPreset = useDebugStore((s) => (import.meta.env.DEV ? s.cameraPreset : 'default'));
@@ -135,6 +136,17 @@ const StageRig: React.FC<StageRigProps> = ({ onInteractingChange, orbitEnabled, 
       controlsRef.current.update();
     }
   }, [camera, portraitScale]);
+
+  // Smoothly glide camera back to hero framing on 「重捏」 (yields immediately on manual orbit)
+  const prevResetRef = useRef(resetSignal);
+  useEffect(() => {
+    if (resetSignal === prevResetRef.current) return;
+    prevResetRef.current = resetSignal;
+    const base = CAMERA_PRESET_POS.default;
+    cameraLerpGoalRef.current = CAMERA_TARGET.clone().add(
+      base.clone().sub(CAMERA_TARGET).multiplyScalar(portraitScale),
+    );
+  }, [resetSignal, portraitScale]);
 
   // Smoothly animate camera when Dev Inspector switches preset (and yield immediately on manual orbit)
   useEffect(() => {

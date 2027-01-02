@@ -222,9 +222,11 @@ export class MaterialVisualController {
         diffuseColor.rgb = mix(diffuseColor.rgb, clamp(softTinted, 0.0, 1.0), uSurfaceTintStrength * 0.72);
         diffuseColor.rgb = clamp(diffuseColor.rgb + vec3(uLightnessShift * 0.55), 0.0, 1.0);
 
-        // Compression darkening inside pressed zones (slow-foam pores / kinetic-sand compaction)
+        // Warm cavity contact-AO inside pressed depressions (gives crisp tactile depth across all 8 materials!)
         float pressDepth = clamp(-vMicroStrain, 0.0, 1.0);
-        diffuseColor.rgb *= (1.0 - pressDepth * uPressDarkening);
+        float aoDepth = max(uPressDarkening, 0.085);
+        vec3 cavityShade = mix(vec3(1.0), vec3(0.84, 0.78, 0.74), pressDepth * aoDepth * 1.45);
+        diffuseColor.rgb *= cavityShade * (1.0 - pressDepth * uPressDarkening * 0.65);
         `,
       );
 
@@ -233,9 +235,11 @@ export class MaterialVisualController {
         '#include <roughnessmap_fragment>',
         `
         #include <roughnessmap_fragment>
+        // Stretched/bulged rim shoulders pull slightly tauter for realistic specular catchlight!
+        float bulgeTaut = clamp(vMicroStrain, 0.0, 1.0);
         float microRough = microDetail.a;
         roughnessFactor = clamp(
-          mix(roughnessFactor, microRough, uMicroRoughnessWeight),
+          mix(roughnessFactor, microRough, uMicroRoughnessWeight) - bulgeTaut * 0.09,
           0.03,
           0.99
         );

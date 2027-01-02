@@ -636,6 +636,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
     lastShellHitLocalRef.current.copy(localPt);
     lastShellNormalLocalRef.current.copy(localNorm);
 
+    asmrAudio.setSpatialPan(e.point.x * 0.48);
     // Avoid double-stacking crispy-wax squish on top of applyCrackDamage's dedicated crack + cushion sound!
     applyCrackDamage(uv, e.point, localPt, localNorm, 0.72);
   };
@@ -658,6 +659,7 @@ export const CrispyCrustLayer: React.FC<CrispyCrustLayerProps> = ({
       clampPointToBagWorld(c.position, c.velocity, Math.min(0.22, 0.16 * c.scale), false),
     );
 
+    asmrAudio.setSpatialPan(e.point.x * 0.48);
     asmrAudio.playShardCrush(target.tier, 0.78, bagged);
     if (bagged) {
       asmrAudio.playPlasticCrinkle(0.36);

@@ -441,6 +441,7 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
           const now = performance.now();
           if (now - lastSculptAudioMsRef.current > 110) {
             lastSculptAudioMsRef.current = now;
+            asmrAudio.setSpatialPan(scratchHit.x * 0.48);
             asmrAudio.playStretch('kinetic-sand', Math.min(1, delta.length() * 6.5));
             if (bagged) asmrAudio.playPlasticRub(0.58);
           }
@@ -489,6 +490,7 @@ export const KineticSandLayer: React.FC<KineticSandLayerProps> = ({
     sculptSandAtWorldPoint(e.point);
     onSandPress?.(0.018);
 
+    asmrAudio.setSpatialPan(e.point.x * 0.48);
     asmrAudio.playSquish('kinetic-sand', 0.62);
     if (bagged) {
       asmrAudio.playPlasticCrinkle(0.5);
